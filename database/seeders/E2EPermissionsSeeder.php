@@ -67,6 +67,16 @@ class E2EPermissionsSeeder extends Seeder
                 'active' => true,
             ],
             [
+                // "Cobaia": as permissões dele são trocadas pelos testes
+                // (via tela/rota de Equipe do CEO) para montar a matriz.
+                'email' => 'e2e.cobaia@teste.local',
+                'name' => 'E2E Cobaia',
+                'cpf' => null,
+                'role' => Corretor::ROLE_INTEGRANTE,
+                'permissions' => [],
+                'active' => true,
+            ],
+            [
                 'email' => 'e2e.inativo@teste.local',
                 'name' => 'E2E Inativo',
                 'cpf' => null,

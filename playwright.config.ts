@@ -1,5 +1,9 @@
 import { defineConfig, devices } from '@playwright/test';
 
+// Modo apresentação: com --headed, cada ação fica mais lenta para dar tempo de ver a tela.
+// A variável é definida aqui (processo principal) e herdada pelos workers.
+process.env.E2E_SLOWMO ??= process.argv.includes('--headed') ? '700' : '0';
+
 /**
  * Testes E2E do multicálculo (Análises de seguro fiança).
  *
@@ -23,6 +27,7 @@ export default defineConfig({
         trace: 'on',
         screenshot: 'on',
         video: 'retain-on-failure',
+        launchOptions: { slowMo: Number(process.env.E2E_SLOWMO) },
     },
 
     projects: [

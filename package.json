@@ -8,6 +8,7 @@
         "test:e2e": "playwright test",
         "test:e2e:ui": "playwright test --ui",
         "test:e2e:headed": "playwright test --headed",
+        "test:e2e:demo": "playwright test --headed --project=chromium",
         "test:e2e:report": "playwright show-report tests/e2e/.report"
     },
     "devDependencies": {

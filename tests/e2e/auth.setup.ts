@@ -13,6 +13,7 @@ import { USUARIOS, authFile, rotas, type Perfil } from './support/users';
  */
 for (const [perfil, usuario] of Object.entries(USUARIOS) as [Perfil, (typeof USUARIOS)[Perfil]][]) {
     setup(`login: ${usuario.descricao}`, async ({ browser }) => {
+        setup.setTimeout(130_000); // pode esperar o rate limit de login (1 min)
         const arquivo = authFile(perfil);
 
         if (fs.existsSync(arquivo)) {
