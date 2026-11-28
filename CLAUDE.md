@@ -25,6 +25,11 @@ Plataforma de gestão de leads, imobiliárias e seguro fiança (Pottencial, Too,
 - **Tokio:** Apenas PF via API; PJ -> `manual_required`. `cdSitucCotac = CAL` aprova; resto recusa.
 - **Porto (`PORTO_ENABLED`):** Ver detalhes técnicos em `docs/porto-seguro.md` antes de editar `Porto*`.
 
+## Pendências
+- **PDF + e-mail de aprovação (pós-TCC):** lote aprovado (≥1 cia `approved`, `InsuranceBatchResult::status`) deve enviar e-mail "resultado aprovado" com PDF no modelo da planilha Excel "ORÇAMENTO RESIDENCIAL" (cabeçalho aluguel/IPTU/condomínio/total + nome do pretendente; "Melhor negócio" com a cia mais barata e seus planos/coberturas; "Outras companhias" com plano e status Aprovado/Reprovado).
+  - Já pronto: fluxo `SendAnalysisResultsEmailJob` -> `AnalysisDocumentService` (`document_type = own_pdf`); dados em `AnalysisResultPreparationService` (`best_quote`, `other_quotes`, `quotes`, `expenses`, `lead`); destinatários em `AnalysisResultRecipients` (imobiliária cadastrada = setor `comercial`, senão e-mail principal; demais tipos = quem preencheu/locador/locatário); aviso fixo "Orçamento enviado por e-mail" na tela (`result.approval_notice`, `partials/batch.blade.php`).
+  - Falta: desenhar `resources/views/emails/analysis-summary-pdf.blade.php` (hoje vazia), ligar `ANALYSIS_OWN_PDF_ENABLED=true` e trocar o texto do e-mail em `SendAnalysisResultsEmailJob::buildMessage` para a mensagem de aprovação. Até lá o e-mail de aprovação fica `email_status=pending` (não é enviado).
+
 ## Cuidados
 - Sanitizar payloads/tokens/logs via `InsuranceDiagnosticSanitizer`.
 - Manter `QUEUE_CONNECTION=database` transacional.

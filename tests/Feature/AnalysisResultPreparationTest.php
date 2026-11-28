@@ -105,7 +105,7 @@ it('does not compare prices in different currencies', function () {
 });
 
 it('addresses only the linked company principal and sectors without duplicate emails or tenant copies', function () {
-    $batch = preparationBatch();
+    $batch = preparationBatch(['rejected', 'rejected']);
     $company = Imobiliaria::factory()->create(['email' => 'Principal@example.test']);
     $company->setores()->createMany([
         ['key' => 'financeiro', 'name' => 'Financeiro', 'email' => 'financeiro@example.test'],
@@ -115,6 +115,59 @@ it('addresses only the linked company principal and sectors without duplicate em
     $batch->lead->update(['company_id' => $company->id, 'tipo_solicitante' => 'imobiliaria_cadastrada']);
     $prepared = app(AnalysisResultPreparationService::class)->prepare($batch, 'prepare');
     expect($prepared['recipients'])->toBe(['to' => ['principal@example.test', 'financeiro@example.test'], 'cc' => []]);
+});
+
+it('sends an approved company result only to the commercial email, falling back to the principal', function (array $sectors, array $expected) {
+    $batch = preparationBatch(['approved', 'rejected']);
+    $company = Imobiliaria::factory()->create(['email' => 'Principal@example.test']);
+    $company->setores()->createMany($sectors);
+    $batch->lead->update(['company_id' => $company->id, 'tipo_solicitante' => 'imobiliaria_cadastrada']);
+
+    $prepared = app(AnalysisResultPreparationService::class)->prepare($batch, 'prepare');
+
+    expect($prepared['result'])->toBe('approved')
+        ->and($prepared['document_type'])->toBe('own_pdf')
+        ->and($prepared['recipients'])->toBe(['to' => $expected, 'cc' => []]);
+})->with([
+    'commercial registered' => [[
+        ['key' => 'comercial', 'name' => 'Comercial / Vendas', 'email' => ' Vendas@Example.test '],
+        ['key' => 'financeiro', 'name' => 'Financeiro', 'email' => 'financeiro@example.test'],
+    ], ['vendas@example.test']],
+    'commercial without email' => [[
+        ['key' => 'comercial', 'name' => 'Comercial / Vendas', 'email' => null],
+        ['key' => 'financeiro', 'name' => 'Financeiro', 'email' => 'financeiro@example.test'],
+    ], ['principal@example.test']],
+    'invalid commercial email' => [[
+        ['key' => 'comercial', 'name' => 'Comercial / Vendas', 'email' => 'invalid'],
+    ], ['principal@example.test']],
+    'no sectors' => [[], ['principal@example.test']],
+]);
+
+it('keeps the approval recipients of the other requester types unchanged', function (string $type, array $expected) {
+    $lead = preparationBatch()->lead;
+    $lead->update(['tipo_solicitante' => $type]);
+    $lead->locador()->create(['nome' => 'Owner', 'email' => 'owner@example.test']);
+    $lead->imobiliariaInformada()->create(['responsavel_preenchimento' => 'agent@example.test']);
+
+    expect(app(AnalysisResultRecipients::class)->resolve($lead, 'approved'))->toBe(['to' => $expected, 'cc' => []]);
+})->with([
+    ['locador', ['owner@example.test']],
+    ['imobiliaria_nao_cadastrada', ['agent@example.test']],
+    ['locatario', ['tenant@example.test']],
+]);
+
+it('stores the lead expenses needed by the approval PDF header', function () {
+    $batch = preparationBatch();
+    $batch->lead->despesas()->create([
+        'valor_aluguel' => 1570, 'valor_condominio' => 175, 'valor_iptu' => 55, 'valor_total_encargos' => 1800,
+    ]);
+
+    $expenses = app(AnalysisResultPreparationService::class)->prepare($batch, 'prepare')['expenses'];
+
+    expect((float) $expenses['valor_aluguel'])->toBe(1570.0)
+        ->and((float) $expenses['valor_condominio'])->toBe(175.0)
+        ->and((float) $expenses['valor_iptu'])->toBe(55.0)
+        ->and((float) $expenses['valor_total_encargos'])->toBe(1800.0);
 });
 
 it('resolves the responsible person for each requester type without falling back to the tenant', function (string $type, array $expected) {

@@ -28,7 +28,8 @@ beforeEach(function () {
     ]);
 });
 
-function deliveryBatch(): InsuranceAnalysisBatch
+/** Pacote recusado: o resultado vai ao e-mail principal e a todos os setores (vários destinatários). */
+function deliveryBatch(string $status = 'rejected'): InsuranceAnalysisBatch
 {
     $company = Imobiliaria::factory()->create(['email' => 'principal@example.test']);
     $company->setores()->createMany([
@@ -39,13 +40,13 @@ function deliveryBatch(): InsuranceAnalysisBatch
         'nome' => 'Delivery', 'email' => 'tenant@example.test', 'company_id' => $company->id,
         'tipo_solicitante' => 'imobiliaria_cadastrada',
     ]);
-    $lead->forceFill(['analysis_final_status' => 'approved'])->save();
+    $lead->forceFill(['analysis_final_status' => $status])->save();
     $batch = InsuranceAnalysisBatch::query()->create([
         'lead_id' => $lead->id, 'company_id' => $company->id, 'total_providers' => 1,
         'status' => 'completed', 'finished_at' => now(), 'email_status' => 'queued',
     ]);
     $analysis = $batch->analyses()->create([
-        'lead_id' => $lead->id, 'provider' => 'pottencial', 'product' => 'fianca_locaticia_residencial', 'status' => 'approved',
+        'lead_id' => $lead->id, 'provider' => 'pottencial', 'product' => 'fianca_locaticia_residencial', 'status' => $status,
     ]);
     $analysis->events()->create(['event_type' => 'created', 'payload' => ['attempt_id' => 'delivery']]);
 
@@ -92,8 +93,24 @@ it('sends individual messages and retries only the address that failed', functio
     expect($calls['principal@example.test'])->toBe(2)
         ->and($batch->fresh()->email_status)->toBe('sent')
         ->and(InsuranceAnalysisEvent::query()->where('event_type', 'email_recipient_sent')->count())->toBe(3)
-        ->and($batch->lead->fresh()->analysis_final_status)->toBe('approved');
+        ->and($batch->lead->fresh()->analysis_final_status)->toBe('rejected');
     Http::assertNothingSent();
+});
+
+it('delivers an approved company result only to the commercial email', function () {
+    $batch = deliveryBatch('approved');
+    $recipients = [];
+    Mail::shouldReceive('raw')->once()->andReturnUsing(function (string $body, Closure $callback) use (&$recipients): SentMessage {
+        $email = recipientMessage($body, $callback);
+        $recipients[] = $email->getTo()[0]->getAddress();
+
+        return confirmRecipientMessage($email);
+    });
+
+    (new SendAnalysisResultsEmailJob($batch->id, 'delivery'))->handle();
+
+    expect($recipients)->toBe(['comercial@example.test'])
+        ->and($batch->fresh()->email_status)->toBe('sent');
 });
 
 it('uses the queue backoff and records only unresolved recipients after three failures', function () {
@@ -127,7 +144,7 @@ it('uses the queue backoff and records only unresolved recipients after three fa
         ->and($batch->fresh()->email_status)->toBe('failed')
         ->and($batch->fresh()->email_error)->not->toContain('secret')
         ->and($batch->fresh()->status)->toBe('completed')
-        ->and($batch->lead->fresh()->analysis_final_status)->toBe('approved');
+        ->and($batch->lead->fresh()->analysis_final_status)->toBe('rejected');
 });
 
 it('does not record a cancelled message as sent', function () {

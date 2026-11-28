@@ -479,6 +479,78 @@ it('prepares progress and comparison only for complete consolidated results', fu
     'best approved' => [['approved', 'approved'], 2, true, 'approved', null],
 ]);
 
+function approvalNoticeBatch($test, array $statuses, bool $finished = true): void
+{
+    $batch = $test->lead->insuranceAnalysesBatches()->create([
+        'status' => $finished ? 'completed' : 'processing', 'total_providers' => count($statuses),
+        'finished_at' => $finished ? now() : null,
+    ]);
+    foreach ($statuses as $index => $status) {
+        $batch->analyses()->create([
+            'lead_id' => $test->lead->id, 'provider' => ['pottencial', 'too'][$index], 'product' => 'fianca_locaticia',
+            'status' => $status, 'gross_premium' => 1200,
+            'lease_start_date' => '2026-10-01', 'lease_end_date' => '2027-10-01',
+        ]);
+    }
+}
+
+it('tells that the approval PDF was emailed only after an approved consolidated result', function (array $statuses, bool $finished, bool $notice) {
+    $this->company->update(['email' => 'principal@example.test']);
+    $this->company->setores()->create(['key' => 'comercial', 'name' => 'Comercial / Vendas', 'email' => 'vendas@example.test']);
+    $this->lead->update(['tipo_solicitante' => 'imobiliaria_cadastrada']);
+    approvalNoticeBatch($this, $statuses, $finished);
+    $this->actingAs($this->user, 'web')->withSession(['2fa_passed' => true]);
+
+    $this->getJson(route('insurance-analyses.data', $this->lead))->assertOk()
+        ->assertJsonPath('data.result.approval_notice', $notice ? ['recipients' => ['vendas@example.test']] : null);
+
+    $page = $this->get(route('insurance-analyses.lead', $this->lead))->assertOk();
+    if ($notice) {
+        $page->assertSee('data-approval-notice', false)
+            ->assertSeeInOrder(['Orçamento enviado por e-mail', 'Enviamos o PDF com o orçamento aprovado para', 'vendas@example.test', 'acompanhar a contratação do seguro'])
+            ->assertDontSee('principal@example.test');
+    } else {
+        $page->assertDontSee('data-approval-notice', false)->assertDontSee('Orçamento enviado por e-mail');
+    }
+})->with([
+    'approved' => [['approved', 'rejected'], true, true],
+    'approved with a technical failure' => [['approved', 'failed'], true, true],
+    'all refused' => [['rejected', 'rejected'], true, false],
+    'technical failure' => [['failed', 'rejected'], true, false],
+    'still processing' => [['approved', 'pending'], true, false],
+    'awaiting consolidation' => [['approved', 'rejected'], false, false],
+]);
+
+it('shows the approval notice to brokers and in the realtime batch component', function () {
+    $this->company->update(['email' => 'principal@example.test']);
+    $this->lead->update(['tipo_solicitante' => 'imobiliaria_cadastrada']);
+    approvalNoticeBatch($this, ['approved']);
+
+    $this->actingAs($this->corretor, 'admin')->withSession(['2fa_passed' => true])
+        ->get(route('admin.insurance-analyses.lead', $this->lead))->assertOk()
+        ->assertSee('data-approval-notice', false)
+        ->assertSee('principal@example.test');
+
+    $components = $this->actingAs($this->user, 'web')->withSession(['2fa_passed' => true])
+        ->getJson(route('insurance-analyses.data', $this->lead), ['X-Analysis-Components' => '1'])
+        ->assertOk()->json('data.components');
+    $document = new DOMDocument;
+    @$document->loadHTML('<?xml encoding="UTF-8">'.$components);
+    $notice = (new DOMXPath($document))->query('//*[@data-analysis-component="batch"]//*[@data-approval-notice]');
+
+    expect($notice->length)->toBe(1)
+        ->and($notice->item(0)->getAttribute('role'))->toBe('status')
+        ->and($notice->item(0)->textContent)->toContain('principal@example.test');
+});
+
+it('keeps the approval notice without an address when the requester has no valid email', function () {
+    approvalNoticeBatch($this, ['approved']);
+
+    $this->actingAs($this->user, 'web')->withSession(['2fa_passed' => true])
+        ->get(route('insurance-analyses.lead', $this->lead))->assertOk()
+        ->assertSee('Enviamos o PDF com o orçamento aprovado por e-mail.');
+});
+
 it('does not offer unconfirmed prices as the best budget', function () {
     $batch = $this->lead->insuranceAnalysesBatches()->create(['status' => 'completed', 'total_providers' => 1, 'finished_at' => now()]);
     $batch->analyses()->create([

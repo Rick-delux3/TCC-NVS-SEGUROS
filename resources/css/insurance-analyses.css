@@ -464,6 +464,37 @@ body[data-brand="tcc"]::before {
     color: var(--ia-muted);
 }
 
+/* Aviso de aprovação: o PDF do orçamento segue por e-mail. */
+.ia-approval-notice__icon {
+    flex: 0 0 auto;
+    width: 1.5rem;
+    height: 1.5rem;
+    margin-top: 0.125rem;
+}
+
+.ia-approval-notice__title {
+    font-weight: 700;
+}
+
+[data-brand="tcc"] .ia-approval-notice {
+    padding: var(--ia-sp-4) var(--ia-sp-5);
+}
+
+[data-brand="tcc"] .ia-approval-notice__icon {
+    color: var(--ia-ok);
+}
+
+[data-brand="tcc"] .ia-approval-notice__title {
+    color: var(--ia-heading);
+    font-size: var(--ia-fs-md);
+}
+
+[data-brand="tcc"] .ia-approval-notice strong {
+    color: var(--ia-heading);
+    font-weight: 700;
+    overflow-wrap: anywhere;
+}
+
 /* ---------- Melhores ofertas (pódio) ---------- */
 
 [data-brand="tcc"] [data-analysis-component="comparison"] {

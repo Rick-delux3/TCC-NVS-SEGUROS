@@ -5,6 +5,7 @@ namespace App\Services\Insurance;
 use App\Events\InsuranceAnalysisChanged;
 use App\Models\Corretor;
 use App\Models\InsuranceAnalysis;
+use App\Models\InsuranceAnalysisBatch;
 use App\Models\Lead;
 use App\Models\User;
 use App\Services\Insurance\Providers\InsuranceProviderResolver;
@@ -19,6 +20,7 @@ class InsuranceAnalysisPageService
         private readonly RefusalLetterDownloadService $refusalLetters,
         private readonly TokioQuoteResponse $tokio,
         private readonly QuotePdfDownloadService $quotePdfs,
+        private readonly AnalysisResultRecipients $recipients,
     ) {}
 
     /** @return array<string, mixed> */
@@ -94,7 +96,7 @@ class InsuranceAnalysisPageService
                 'updated_at' => $batch->updated_at?->toIso8601String(),
             ],
             'progress' => $progress,
-            'result' => ['is_final' => $final, 'status' => $final ? InsuranceBatchResult::status($batch) : null],
+            'result' => $this->result($lead, $batch, $final),
             'analyses' => $analyses->map(function (InsuranceAnalysis $analysis) use ($data, $quotes, $enabled, $permissions, $canReanalyzeWithChanges, $prefix, $admin, $analyses): array {
                 $attempt = $data['analysisAttempts'][$analysis->id];
                 // Carta pela página só com outra companhia aprovada; recusa unânime vai por e-mail.
@@ -230,6 +232,26 @@ class InsuranceAnalysisPageService
     }
 
     /** @return array{state: string, processing: bool, label: string} */
+    /**
+     * Resultado consolidado do pacote. Na aprovação, avisa que o PDF do orçamento
+     * segue por e-mail para os mesmos destinatários do SendAnalysisResultsEmailJob.
+     * O conteúdo do PDF e o envio real são pendência (ver CLAUDE.md).
+     *
+     * @return array{is_final: bool, status: ?string, approval_notice: array{recipients: list<string>}|null}
+     */
+    private function result(Lead $lead, ?InsuranceAnalysisBatch $batch, bool $final): array
+    {
+        $status = $final ? InsuranceBatchResult::status($batch) : null;
+
+        return [
+            'is_final' => $final,
+            'status' => $status,
+            'approval_notice' => $status === 'approved'
+                ? ['recipients' => $this->recipients->resolve($lead, 'approved')['to']]
+                : null,
+        ];
+    }
+
     private function displayState(string $status, ?string $paymentStatus, bool $pollingStopped): array
     {
         $state = match (true) {
