@@ -12,7 +12,7 @@
     <x-brand-favicon profile="tcc" />
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Sansation:wght@400;700&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@1,6..72,400&family=Sansation:wght@400;700&display=swap" rel="stylesheet">
     @vite(['resources/css/app.css', 'resources/css/tcc-index.css', 'resources/js/app.js'])
     <title>NVS Seguros · Seguro para aluguel</title>
 </head>
@@ -23,8 +23,11 @@
         @yield('content')
     </main>
     <footer class="nvs-footer">
-        <div class="nvs-wrap flex flex-wrap items-center justify-between gap-5">
-            <span>© {{ now()->year }} NVS Seguros</span>
+        <div class="nvs-wrap flex flex-wrap items-end justify-between gap-5">
+            <div>
+                <span>© {{ now()->year }} NVS Seguros</span>
+                <p class="nvs-footer-note">NVS Seguros é uma marca fictícia, usada na apresentação acadêmica (TCC) desta plataforma. Valores e exemplos exibidos são ilustrativos.</p>
+            </div>
             <a href="#inicio" class="nvs-link">Voltar ao início <span aria-hidden="true">↑</span></a>
         </div>
     </footer>

@@ -8,7 +8,7 @@
             <h1 id="nvs-title">Um cadastro.<br><em>{{ $analysisEnabled ? 'Várias cotações.' : 'Tudo organizado.' }}</em></h1>
             <p class="nvs-lede">
                 {{ $analysisEnabled
-                    ? 'Preencha os dados uma vez. A corretora consulta as seguradoras e reúne os valores para você comparar as opções para o seu aluguel.'
+                    ? 'Preencha os dados uma vez. A plataforma envia a análise às seguradoras parceiras e reúne as parcelas aprovadas para você comparar.'
                     : 'Envie os dados do imóvel e do interessado em um só formulário. A corretora recebe a solicitação e acompanha o atendimento.' }}
             </p>
             <div class="nvs-hero-actions flex flex-wrap items-center">
@@ -38,18 +38,12 @@
             </div>
         </fieldset>
     </div>
-    @if ($analysisEnabled)
-        <div class="nvs-comparison-strip">
-            <p class="nvs-wrap">Compare as parcelas <em>lado a lado.</em></p>
-        </div>
-    @endif
 </section>
 
 <section id="solucoes" class="nvs-workflow" aria-labelledby="workflow-title">
     <div class="nvs-wrap nvs-split">
         <div>
-            <p class="nvs-kicker">Como funciona</p>
-            <h2 id="workflow-title">Do formulário<br><em>ao atendimento.</em></h2>
+            <h2 id="workflow-title">Do formulário ao atendimento.</h2>
             <ol class="nvs-steps">
                 <li><div><h3>Informe os dados do aluguel</h3><p>O mesmo formulário reúne os dados do interessado, do imóvel e das despesas mensais.</p></div></li>
                 <li><div><h3>{{ $analysisEnabled ? 'Consulte diferentes seguradoras' : 'Encaminhe a solicitação' }}</h3><p>{{ $analysisEnabled ? 'A plataforma envia a solicitação às companhias habilitadas. A equipe acompanha cada resposta no painel.' : 'A imobiliária e a corretora encontram a solicitação vinculada ao cadastro do interessado.' }}</p></div></li>
@@ -70,9 +64,9 @@
                             <p>R$ 86<small>,40</small><span> / mês</span></p>
                         </div>
                         <dl class="nvs-results">
-                            <div><dt>Opção A</dt><dd>R$ 86,40</dd></div>
-                            <div><dt>Opção B</dt><dd>R$ 94,80</dd></div>
-                            <div><dt>Opção C</dt><dd class="nvs-pending">Em análise</dd></div>
+                            <div><dt>Seguradora A<span class="nvs-status-approved">Aprovada</span></dt><dd>R$ 86,40</dd></div>
+                            <div><dt>Seguradora B<span class="nvs-status-approved">Aprovada</span></dt><dd>R$ 94,80</dd></div>
+                            <div><dt>Seguradora C<span class="nvs-status-pending">Em análise</span></dt><dd class="nvs-pending">Aguardando</dd></div>
                         </dl>
                     @else
                         <dl class="nvs-results">
@@ -90,8 +84,7 @@
 <section id="recursos" class="nvs-access" aria-labelledby="access-title">
     <div class="nvs-wrap nvs-split">
         <div>
-            <p class="nvs-kicker">Áreas de acesso</p>
-            <h2 id="access-title">Por onde você<br><em>quer começar?</em></h2>
+            <h2 id="access-title">Por onde você quer começar?</h2>
         </div>
         <div class="nvs-directory">
             @foreach ([
@@ -114,13 +107,11 @@
 <section id="suporte" class="nvs-support" aria-labelledby="support-title">
     <div class="nvs-wrap nvs-split">
         <div>
-            <p class="nvs-kicker">Suporte</p>
-            <h2 id="support-title">Dúvidas<br><em>frequentes.</em></h2>
-            <a href="https://wa.me/5511999999999" target="_blank" rel="noopener noreferrer" aria-label="Falar com o suporte (abre em nova guia)" class="nvs-link nvs-out">Falar com o suporte</a>
+            <h2 id="support-title">Dúvidas frequentes.</h2>
         </div>
         <div class="nvs-faq">
             <details open><summary>Quem pode enviar uma solicitação?</summary><p>Locatários, proprietários e imobiliárias. Ao iniciar, escolha o perfil de quem está preenchendo o formulário.</p></details>
-            <details><summary>Preciso repetir o cadastro para cada seguradora?</summary><p>{{ $analysisEnabled ? 'Basta preencher uma vez. A corretora usa os mesmos dados para consultar as companhias habilitadas para aquele aluguel.' : 'O cadastro é único. Nesta versão, a equipe recebe as solicitações e a consulta automática às seguradoras está desativada.' }}</p></details>
+            <details><summary>Preciso repetir o cadastro para cada seguradora?</summary><p>{{ $analysisEnabled ? 'Basta preencher uma vez. A plataforma usa os mesmos dados para consultar todas as seguradoras habilitadas para aquele aluguel.' : 'O cadastro é único. Nesta versão, a equipe recebe as solicitações e a consulta automática às seguradoras está desativada.' }}</p></details>
             <details><summary>Onde minha imobiliária acompanha os pedidos?</summary><p>No painel da empresa, com o e-mail e a senha cadastrados. Cada imobiliária vê as solicitações vinculadas a ela.</p></details>
         </div>
     </div>

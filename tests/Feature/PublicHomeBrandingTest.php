@@ -44,7 +44,7 @@ it('renders the reference landing page only for the tcc index', function (string
             ->assertSee('id="solucoes"', false)
             ->assertSee('id="recursos"', false)
             ->assertSee('id="suporte"', false)
-            ->assertSee('https://wa.me/5511999999999', false)
+            ->assertDontSee('wa.me/', false)
             ->assertDontSee('images.unsplash.com', false)
             ->assertDontSee('cdn.tailwindcss.com', false);
     } else {
@@ -64,7 +64,7 @@ it('connects the tcc landing actions and serves local images with valid section 
     ]);
 
     $html = $this->get(route('index'))->assertOk()->getContent();
-    expect(strip_tags($html))->toContain('Compare as parcelas lado a lado.')
+    expect(strip_tags($html))->toContain('NVS Seguros é uma marca fictícia')
         ->not->toContain('Seguradoras integradas', 'Pottencial', 'Too Seguros', 'Porto Seguro', 'Tokio Marine');
     $document = new DOMDocument;
     @$document->loadHTML('<?xml encoding="UTF-8">'.$html);
@@ -188,7 +188,7 @@ it('centralizes the complete visual identity for both brand profiles', function 
             'logo' => 'imgs/Logo_NVS.png',
             'logo_header' => 'imgs/Logo_NVS.png',
             'logo_email' => 'imgs/Logo_NVS.png',
-            'favicon' => 'imgs/Logo_NVS.png',
+            'favicon' => 'imgs/nvs-favicon-64.png',
             'favicon_type' => 'image/png',
         ])
         ->and(config('branding.profiles.tcc.colors'))
@@ -411,7 +411,7 @@ it('resolves configured logo variants without leaking assets between brands', fu
         ->not->toContain('<svg')
         ->and($tccFavicon)
         ->toContain('type="image/png"')
-        ->toContain('imgs/Logo_NVS.png');
+        ->toContain('imgs/nvs-favicon-64.png');
 
     config(['branding.active' => 'client']);
 
