@@ -1,0 +1,135 @@
+- generic [active] [ref=f13e1]:
+  - link "Ir para o conteúdo" [ref=f13e2] [cursor=pointer]:
+    - /url: "#inicio"
+  - banner [ref=f13e3]:
+    - generic [ref=f13e4]:
+      - link "NVS Seguros — início" [ref=f13e5] [cursor=pointer]:
+        - /url: http://127.0.0.1:8000
+        - img "NVS" [ref=f13e7]
+        - generic [ref=f13e8]:
+          - text: NVS
+          - generic [ref=f13e9]: Seguros
+      - navigation "Navegação principal" [ref=f13e10]:
+        - link "Início" [ref=f13e11] [cursor=pointer]:
+          - /url: "#inicio"
+        - link "Como funciona" [ref=f13e12] [cursor=pointer]:
+          - /url: "#solucoes"
+        - link "Acessos" [ref=f13e13] [cursor=pointer]:
+          - /url: "#recursos"
+        - link "Dúvidas" [ref=f13e14] [cursor=pointer]:
+          - /url: "#suporte"
+      - generic [ref=f13e15]:
+        - link "Administração (abre em nova guia)" [ref=f13e16] [cursor=pointer]:
+          - /url: http://127.0.0.1:8000/acesso/administrador
+          - text: Administração
+        - link "Entrar (abre em nova guia)" [ref=f13e17] [cursor=pointer]:
+          - /url: http://127.0.0.1:8000/empresa/login
+          - text: Entrar
+  - main [ref=f13e18]:
+    - region "Um cadastro. Várias cotações." [ref=f13e19]:
+      - generic [ref=f13e20]:
+        - generic [ref=f13e21]:
+          - paragraph [ref=f13e22]: Seguro para aluguel
+          - heading [level=1] [ref=f13e23]:
+            - text: Um cadastro.
+            - emphasis [ref=f13e24]: Várias cotações.
+          - paragraph [ref=f13e25]: Preencha os dados uma vez. A plataforma envia a análise às seguradoras parceiras e reúne as parcelas aprovadas para você comparar.
+          - generic [ref=f13e26]:
+            - link "Iniciar simulação (abre em nova guia)" [ref=f13e27] [cursor=pointer]:
+              - /url: http://127.0.0.1:8000/simulacao
+              - text: Iniciar simulação
+            - link "Como funciona" [ref=f13e28] [cursor=pointer]:
+              - /url: "#solucoes"
+        - group "Maquete por tipo de imóvel" [ref=f13e29]:
+          - generic [ref=f13e31]: Escolha o tipo de imóvel para visualizar sua maquete.
+          - radio "Residencial" [checked] [ref=f13e32]
+          - radio "Comercial" [ref=f13e33]
+          - img "Maquete de uma casa com varanda, jardim e piscina." [ref=f13e35]
+          - generic [ref=f13e36]:
+            - generic [ref=f13e37] [cursor=pointer]: Residencial
+            - generic [ref=f13e38] [cursor=pointer]: Comercial
+    - region "Do formulário ao atendimento." [ref=f13e39]:
+      - generic [ref=f13e40]:
+        - generic [ref=f13e41]:
+          - heading "Do formulário ao atendimento." [level=2] [ref=f13e42]
+          - list [ref=f13e43]:
+            - listitem [ref=f13e44]:
+              - generic [ref=f13e45]:
+                - heading "Informe os dados do aluguel" [level=3] [ref=f13e46]
+                - paragraph [ref=f13e47]: O mesmo formulário reúne os dados do interessado, do imóvel e das despesas mensais.
+            - listitem [ref=f13e48]:
+              - generic [ref=f13e49]:
+                - heading "Consulte diferentes seguradoras" [level=3] [ref=f13e50]
+                - paragraph [ref=f13e51]: A plataforma envia a solicitação às companhias habilitadas. A equipe acompanha cada resposta no painel.
+            - listitem [ref=f13e52]:
+              - generic [ref=f13e53]:
+                - heading "Compare os valores aprovados" [level=3] [ref=f13e54]
+                - paragraph [ref=f13e55]: As parcelas ficam lado a lado para a equipe apresentar as opções disponíveis ao interessado.
+        - generic [ref=f13e57]:
+          - generic [ref=f13e58]:
+            - generic [ref=f13e59]: Painel da imobiliária
+            - generic [ref=f13e60]: Exemplo
+          - generic [ref=f13e61]:
+            - paragraph [ref=f13e62]: Imóvel residencial
+            - heading "Resumo da cotação" [level=3] [ref=f13e63]
+            - generic [ref=f13e64]:
+              - text: Aguardando as seguradoras
+              - paragraph [ref=f13e65]: R$ — / mês
+            - generic [ref=f13e66]:
+              - generic [ref=f13e67]:
+                - term [ref=f13e68]:
+                  - text: Seguradora A
+                  - generic [ref=f13e69]: Consultando…
+                - definition [ref=f13e70]: —
+              - generic [ref=f13e71]:
+                - term [ref=f13e72]:
+                  - text: Seguradora B
+                  - generic [ref=f13e73]: Consultando…
+                - definition [ref=f13e74]: —
+              - generic [ref=f13e75]:
+                - term [ref=f13e76]:
+                  - text: Seguradora C
+                  - generic [ref=f13e77]: Consultando…
+                - definition [ref=f13e78]: —
+    - region "Por onde você quer começar?" [ref=f13e79]:
+      - generic [ref=f13e80]:
+        - heading "Por onde você quer começar?" [level=2] [ref=f13e82]
+        - generic [ref=f13e83]:
+          - generic [ref=f13e84]:
+            - heading "Seguro para aluguel" [level=3] [ref=f13e85]
+            - paragraph [ref=f13e86]: Para quem vai alugar, é proprietário ou representa uma imobiliária.
+            - link "Iniciar simulação (abre em nova guia)" [ref=f13e87] [cursor=pointer]:
+              - /url: http://127.0.0.1:8000/simulacao
+              - text: Iniciar simulação
+          - generic [ref=f13e88]:
+            - heading "Primeiro acesso" [level=3] [ref=f13e89]
+            - paragraph [ref=f13e90]: Crie o acesso da empresa e receba solicitações pelo seu formulário.
+            - link "Cadastrar minha imobiliária (abre em nova guia)" [ref=f13e91] [cursor=pointer]:
+              - /url: http://127.0.0.1:8000/empresa/form
+              - text: Cadastrar minha imobiliária
+          - generic [ref=f13e92]:
+            - heading "Imobiliária cadastrada" [level=3] [ref=f13e93]
+            - paragraph [ref=f13e94]: Acompanhe as solicitações e os resultados da sua imobiliária.
+            - link "Acessar meu painel (abre em nova guia)" [ref=f13e95] [cursor=pointer]:
+              - /url: http://127.0.0.1:8000/empresa/login
+              - text: Acessar meu painel
+    - region "Dúvidas frequentes." [ref=f13e96]:
+      - generic [ref=f13e97]:
+        - heading "Dúvidas frequentes." [level=2] [ref=f13e99]
+        - generic [ref=f13e100]:
+          - group [ref=f13e101]:
+            - generic "Quem pode enviar uma solicitação? −" [ref=f13e102] [cursor=pointer]
+            - paragraph [ref=f13e103]: Locatários, proprietários e imobiliárias. Ao iniciar, escolha o perfil de quem está preenchendo o formulário.
+          - group [ref=f13e104]:
+            - generic "Preciso repetir o cadastro para cada seguradora? +" [ref=f13e105] [cursor=pointer]
+          - group [ref=f13e106]:
+            - generic "Onde minha imobiliária acompanha os pedidos? +" [ref=f13e107] [cursor=pointer]
+  - contentinfo [ref=f13e108]:
+    - generic [ref=f13e109]:
+      - generic [ref=f13e110]:
+        - text: © 2026 NVS Seguros
+        - paragraph [ref=f13e111]: NVS Seguros é uma marca fictícia, usada na apresentação acadêmica (TCC) desta plataforma. Valores e exemplos exibidos são ilustrativos.
+      - link "Voltar ao início" [ref=f13e112] [cursor=pointer]:
+        - /url: "#inicio"
+        - text: Voltar ao início
+        - generic [aria-hidden] [ref=f13e113]: ↑

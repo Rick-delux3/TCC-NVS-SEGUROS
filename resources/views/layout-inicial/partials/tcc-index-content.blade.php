@@ -44,14 +44,15 @@
     <div class="nvs-wrap nvs-split">
         <div>
             <h2 id="workflow-title">Do formulário ao atendimento.</h2>
-            <ol class="nvs-steps">
+            <ol class="nvs-steps" data-live-steps>
                 <li><div><h3>Informe os dados do aluguel</h3><p>O mesmo formulário reúne os dados do interessado, do imóvel e das despesas mensais.</p></div></li>
                 <li><div><h3>{{ $analysisEnabled ? 'Consulte diferentes seguradoras' : 'Encaminhe a solicitação' }}</h3><p>{{ $analysisEnabled ? 'A plataforma envia a solicitação às companhias habilitadas. A equipe acompanha cada resposta no painel.' : 'A imobiliária e a corretora encontram a solicitação vinculada ao cadastro do interessado.' }}</p></div></li>
                 <li><div><h3>{{ $analysisEnabled ? 'Compare os valores aprovados' : 'Acompanhe o atendimento' }}</h3><p>{{ $analysisEnabled ? 'As parcelas ficam lado a lado para a equipe apresentar as opções disponíveis ao interessado.' : 'O histórico do cadastro ajuda a equipe a retomar o contato e dar continuidade ao pedido.' }}</p></div></li>
             </ol>
         </div>
-        <div class="nvs-preview">
-            <div class="nvs-sheet">
+        {{-- Animação "cotação ao vivo" (resources/js/tcc-index-motion.js): o HTML abaixo já é o estado final; o JS só encena a chegada. --}}
+        <div class="nvs-preview" data-live-preview>
+            <div class="nvs-sheet" @if ($analysisEnabled) data-live-quote @endif>
                 <div class="nvs-sheet-head flex items-center justify-between gap-3">
                     <span>Painel da imobiliária</span><span>Exemplo</span>
                 </div>
@@ -61,12 +62,12 @@
                     @if ($analysisEnabled)
                         <div class="nvs-price">
                             <span>Menor parcela aprovada</span>
-                            <p>R$ 86<small>,40</small><span> / mês</span></p>
+                            <p data-quote-total="86.40">R$ 86<small>,40</small><span> / mês</span></p>
                         </div>
                         <dl class="nvs-results">
-                            <div><dt>Seguradora A<span class="nvs-status-approved">Aprovada</span></dt><dd>R$ 86,40</dd></div>
-                            <div><dt>Seguradora B<span class="nvs-status-approved">Aprovada</span></dt><dd>R$ 94,80</dd></div>
-                            <div><dt>Seguradora C<span class="nvs-status-pending">Em análise</span></dt><dd class="nvs-pending">Aguardando</dd></div>
+                            <div data-quote-row data-quote-value="86.40" data-quote-at="1900"><dt>Seguradora A<span class="nvs-status-approved">Aprovada</span></dt><dd>R$ 86,40</dd></div>
+                            <div data-quote-row data-quote-value="94.80" data-quote-at="1200"><dt>Seguradora B<span class="nvs-status-approved">Aprovada</span></dt><dd>R$ 94,80</dd></div>
+                            <div data-quote-row data-quote-at="2500"><dt>Seguradora C<span class="nvs-status-pending">Em análise</span></dt><dd class="nvs-pending">Aguardando</dd></div>
                         </dl>
                     @else
                         <dl class="nvs-results">

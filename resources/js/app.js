@@ -2,9 +2,11 @@ import './bootstrap';
 import axios from 'axios';
 import Alpine from 'alpinejs';
 import { protectAuthAccessLinks } from './auth-access-links';
+import { initLandingMotion } from './tcc-index-motion';
 
 if (document.body.classList.contains('nvs-index')) {
     protectAuthAccessLinks(document);
+    initLandingMotion();
 }
 
 window.Alpine = Alpine;

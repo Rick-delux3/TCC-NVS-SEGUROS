@@ -211,17 +211,49 @@
     .nvs-hero-actions .nvs-arrow:is(:hover, :focus-visible)::after { translate: 3px 0; }
     .nvs-hero-actions .nvs-down:is(:hover, :focus-visible)::after { translate: 0 3px; }
 
-    @supports (animation-timeline: view()) {
-        .nvs-preview { view-timeline-name: --nvs-preview; }
-        .nvs-sheet, .nvs-results > div {
-            animation: nvs-intro-in auto var(--ease-settle) both;
-            animation-timeline: --nvs-preview;
-            animation-range: entry 0% entry 58%;
-        }
-        .nvs-results > div { animation-range: entry 22% entry 65%; }
-        .nvs-results > div:nth-child(2) { animation-range: entry 30% entry 73%; }
-        .nvs-results > div:nth-child(3) { animation-range: entry 38% entry 81%; }
+
+    /* Maquete: inclinação 3D guiada pelo cursor; a grade de fundo desliza ao contrário (profundidade). */
+    .nvs-stage {
+        transform: perspective(1400px) rotateX(calc(var(--tilt-y, 0) * -4deg)) rotateY(calc(var(--tilt-x, 0) * 6deg));
+        transition: transform 600ms var(--ease-settle);
     }
+    .nvs-stage::before {
+        translate: calc(var(--tilt-x, 0) * -12px) calc(var(--tilt-y, 0) * -9px);
+        transition: translate 600ms var(--ease-settle);
+    }
+
+    /* "Como funciona": cada etapa acende junto com o que acontece no painel de exemplo. */
+    .nvs-steps[data-live] li { position: relative; }
+    .nvs-steps[data-live] li > div,
+    .nvs-steps[data-live] li::before { transition: opacity 450ms ease, color 300ms ease; }
+    .nvs-steps[data-live] li:not(.is-active) > div,
+    .nvs-steps[data-live] li:not(.is-active)::before { opacity: .5; }
+    .nvs-steps[data-live] li::after {
+        content: ""; position: absolute; inset: -1px 0 auto; height: 2px; background: var(--blue);
+        transform: scaleX(0); transform-origin: left; transition: transform 700ms var(--ease-settle);
+    }
+    .nvs-steps[data-live] li.is-active::after { transform: scaleX(1); }
+    .nvs-steps[data-live] li.is-current::before { color: var(--pink); }
+
+    /* Painel: as seguradoras respondem em momentos diferentes e a menor parcela aparece por último. */
+    .nvs-sheet[data-live] { transition: opacity 450ms ease, transform 600ms var(--ease-settle); }
+    .nvs-sheet[data-live="waiting"] { opacity: 0; transform: translateY(16px); }
+    .nvs-status-querying { color: var(--muted); }
+    .nvs-results [data-state] { border-radius: 4px; }
+    .nvs-results [data-state="querying"] dd { color: var(--muted); font-weight: 400; animation: nvs-querying 1.1s ease-in-out infinite alternate; }
+    .nvs-results [data-state="arrived"] { animation: nvs-arrived 1.1s ease-out; }
+    .nvs-sheet[data-live] .nvs-status-pending::before {
+        content: ""; display: inline-block; width: 6px; height: 6px; margin-right: 6px; border-radius: 50%;
+        background: currentColor; vertical-align: 1px; animation: nvs-pulse 1.6s ease-in-out infinite;
+    }
+    .nvs-price[data-state] { transition: opacity 400ms ease; }
+    .nvs-price[data-state="waiting"] { opacity: .5; }
+    .nvs-price[data-state="ready"] { animation: nvs-price-ready 1.3s ease-out; }
+    @keyframes nvs-querying { from { opacity: .45; } to { opacity: 1; } }
+    @keyframes nvs-arrived { from { background-color: rgb(121 215 181 / 16%); } to { background-color: transparent; } }
+    @keyframes nvs-pulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: .35; transform: scale(.7); } }
+    @keyframes nvs-price-ready { from { box-shadow: 0 0 0 1px #79d7b5, 0 0 30px -8px #79d7b5; } to { box-shadow: 0 0 0 1px transparent, 0 0 0 0 transparent; } }
+
     @supports (interpolate-size: allow-keywords) and selector(details::details-content) {
         .nvs-faq details::details-content {
             interpolate-size: allow-keywords; block-size: 0; overflow: clip;
