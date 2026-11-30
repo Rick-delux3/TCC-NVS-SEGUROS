@@ -77,22 +77,23 @@ function tooLetterUrl(string $proposal): string
     return "https://too.test/fianca/credito/98940357876/{$proposal}/parecer";
 }
 
-it('shows the Tokio document notice only for a refused analysis', function (string $status, bool $anotherApproved): void {
-    config(['services.tokio.enabled' => true]);
+it('shows the Tokio refusal download only when its letter is eligible', function (string $status, bool $anotherApproved): void {
     letterAnalysis('too', $anotherApproved ? 'approved' : 'rejected', ['primary' => [$anotherApproved ? 'approved' : 'rejected', null]]);
-    letterAnalysis('tokio', $status, ['primary' => [$status, null]]);
+    $tokio = letterAnalysis('tokio', $status, ['primary' => [$status, null]]);
+    tokioLetterSetup([[letterQuote($tokio, 'primary'), '856037772', '1795698531099511540']]);
     $this->actingAs($this->user)->withSession(['2fa_passed' => true]);
     $response = $this->get(route('insurance-analyses.lead', $this->lead))->assertOk();
-    $notice = 'Carta de recusa não disponivel';
     $refresh = $this->getJson(route('insurance-analyses.data', $this->lead), ['X-Analysis-Components' => '1'])->assertOk();
-    if ($status === 'rejected') {
-        $response->assertSee($notice)->assertSee('data-refusal-letter-unavailable="tokio"', false);
-        expect($refresh->json('data.components'))->toContain($notice);
+    $link = 'data-refusal-letter="tokio"';
+    if ($status === 'rejected' && $anotherApproved) {
+        $response->assertSee($link, false);
+        expect($refresh->json('data.components'))->toContain($link);
     } else {
-        $response->assertDontSee($notice);
-        expect($refresh->json('data.components'))->not->toContain($notice);
+        $response->assertDontSee($link, false);
+        expect($refresh->json('data.components'))->not->toContain($link);
     }
-    $response->assertDontSee('data-refusal-letter="tokio"', false);
+    // O antigo aviso fixo de indisponibilidade da Tokio não existe mais.
+    $response->assertDontSee('Carta de recusa não disponivel')->assertDontSee('data-refusal-letter-unavailable', false);
     Http::assertNothingSent();
 })->with([
     ['rejected', true], ['rejected', false], ['approved', true], ['failed', true], ['processing', true], ['manual_required', true],
@@ -104,9 +105,12 @@ it('renders an accessible refusal download inside each eligible insurer card', f
     letterAnalysis($approvedProvider, 'approved', ['primary' => ['approved', null]]);
     $analysis = letterAnalysis($provider, 'rejected', ['primary' => ['rejected', '261113346000013']]);
     $quote = letterQuote($analysis, 'primary');
-    if ($provider !== 'too') {
-        $quote->update(['quote_id' => $provider === 'porto' ? '000000011900001' : '11111111-1111-4111-8111-111111111111']);
-    }
+    match ($provider) {
+        'porto' => $quote->update(['quote_id' => '000000011900001']),
+        'pottencial' => $quote->update(['quote_id' => '11111111-1111-4111-8111-111111111111']),
+        'tokio' => tokioLetterSetup([[$quote, '856037772', '1795698531099511540']]),
+        default => null,
+    };
     $url = route('insurance-analyses.refusal-letter', ['analysis' => $analysis->id, 'quote' => $quote->id]);
     $this->actingAs($this->user)->withSession(['2fa_passed' => true]);
     $response = $this->get(route('insurance-analyses.lead', $this->lead))->assertOk();
@@ -116,18 +120,21 @@ it('renders an accessible refusal download inside each eligible insurer card', f
     $links = $xpath->query('//article[@data-provider="'.$provider.'"]//a[@data-refusal-letter]');
     expect($links->length)->toBe(1);
     $link = $links->item(0);
-    $name = ['too' => 'Too Seguros', 'pottencial' => 'Pottencial', 'porto' => 'Porto Seguro'][$provider];
+    // Perfil TCC anonimiza as companhias (Seguradora A–D); o perfil cliente usa os nomes reais.
+    $name = $profile === 'tcc'
+        ? 'Seguradora '.['pottencial' => 'A', 'too' => 'B', 'porto' => 'C', 'tokio' => 'D'][$provider]
+        : ['too' => 'Too Seguros', 'pottencial' => 'Pottencial', 'porto' => 'Porto Seguro', 'tokio' => 'Tokio Marine'][$provider];
     expect($link->getAttribute('href'))->toBe($url)
         ->and($link->getAttribute('aria-label'))->toBe('Baixar carta de recusa da '.$name.', em PDF')
         ->and($link->getAttribute('type'))->toBe('application/pdf')
-        ->and($link->getAttribute('class'))->toContain('py-3', 'w-100')
+        ->and($link->getAttribute('class'))->toContain('ia-refusal-download', 'btn-outline-primary', 'py-3', 'w-100')
         ->and($xpath->query('//*[@id="'.$link->getAttribute('aria-describedby').'"]')->item(0)->textContent)->toBe('Documento em PDF.')
-        ->and($xpath->query('//article[@data-provider="tokio"]//a[@data-refusal-letter]')->length)->toBe(0)
+        ->and($xpath->query('//a[@data-refusal-letter]')->length)->toBe(1)
         ->and($xpath->query('//article[@data-provider="'.$approvedProvider.'"]//a[@data-refusal-letter]')->length)->toBe(0);
     $refresh = $this->getJson(route('insurance-analyses.data', $this->lead), ['X-Analysis-Components' => '1'])->assertOk();
     expect($refresh->json('data.components'))->toContain('data-refusal-letter="'.$provider.'"', 'aria-describedby="refusal-letter-description-'.$provider.'"');
     Http::assertNothingSent();
-})->with(['too', 'pottencial', 'porto'])->with(['tcc', 'client']);
+})->with(['too', 'pottencial', 'porto', 'tokio'])->with(['tcc', 'client']);
 
 function portoLetterFake(array $response): void
 {
@@ -386,3 +393,119 @@ it('returns to the page with a warning when Too does not deliver a valid PDF', f
     expect(InsuranceAnalysisEvent::query()->where('event_type', 'document_generated')->exists())->toBeFalse()
         ->and(Storage::disk('local')->allFiles())->toBe([]);
 });
+
+function tokioLetterEndpoint(): string
+{
+    return 'https://apim-act.tokiomarine.com.br/massificados/cotador-fianca-service-w/api/impressao/cartaParecer';
+}
+
+/** Liga a Tokio com credenciais de teste e grava sqCdCotac/token da recusa REC nas cotações. */
+function tokioLetterSetup(array $quotes): void
+{
+    config([
+        'services.tokio.enabled' => true,
+        'services.tokio.base_url' => 'https://apim-act.tokiomarine.com.br/massificados/cotador-fianca-service-w/api',
+        'services.tokio.codigo_corretor' => '47621', 'services.tokio.cpf_usuario' => '52998224725', 'services.tokio.senha_operadora' => 'operadora',
+    ]);
+    test()->mock(\App\Services\Insurance\TokioAuthentication::class)->shouldReceive('requestToken')
+        ->andReturn(['success' => true, 'access_token' => 'apim-token']);
+    foreach ($quotes as [$quote, $sqCdCotac, $token]) {
+        $quote->update(['quote_id' => $sqCdCotac, 'response_payload' => ['response' => ['cotacaoInfo' => array_filter([
+            'sqCdCotac' => $sqCdCotac, 'cdSitucCotac' => 'REC', 'token' => $token,
+        ])]]]);
+    }
+}
+
+it('downloads the Tokio carta de parecer with the quote token and caches it privately', function (): void {
+    letterAnalysis('too', 'approved', ['primary' => ['approved', null]]);
+    $tokio = letterAnalysis('tokio', 'rejected', ['primary' => ['rejected', null]]);
+    $quote = letterQuote($tokio, 'primary');
+    tokioLetterSetup([[$quote, '856037772', '1795698531099511540']]);
+    Http::fake([tokioLetterEndpoint() => Http::response($this->pdf, 200, ['Content-Type' => 'application/pdf'])]);
+    $url = route('insurance-analyses.refusal-letter', ['analysis' => $tokio->id, 'quote' => $quote->id]);
+    $this->actingAs($this->user)->withSession(['2fa_passed' => true]);
+
+    $this->getJson(route('insurance-analyses.data', $this->lead))->assertOk()
+        ->assertJsonPath('data.analyses.1.actions.refusal_letter.available', true)
+        ->assertJsonPath('data.analyses.1.actions.refusal_letter.url', $url)
+        ->assertJsonPath('data.analyses.1.actions.refusal_letter.scenario', 'primary');
+    foreach ([1, 2] as $download) {
+        $response = $this->get($url)->assertOk()->assertHeader('Content-Type', 'application/pdf')
+            ->assertDownload('carta-recusa-tokio-lead-'.$this->lead->id.'.pdf');
+        expect($response->getContent())->toBe($this->pdf);
+    }
+
+    // Segundo clique sai do cache privado: a Tokio é consultada uma única vez.
+    Http::assertSentCount(1);
+    Http::assertSent(fn (Request $request): bool => $request->method() === 'GET' && $request->url() === tokioLetterEndpoint()
+        && $request->hasHeader('Authorization', 'Bearer apim-token')
+        && $request->hasHeader('sqCdCotac', '856037772') && $request->hasHeader('token', '1795698531099511540')
+        && $request->hasHeader('codigoCorretor', '47621') && $request->hasHeader('cpfUsuario', '52998224725')
+        && $request->hasHeader('senhaOperadora', 'operadora'));
+    $event = $tokio->events()->where('event_type', 'document_generated')->sole();
+    expect($event->payload['document_key'])->toBe('page-refusal-'.$quote->id)
+        ->and(Storage::disk('local')->get($event->payload['path']))->toBe($this->pdf);
+});
+
+it('offers only the Tokio joint letter when the spouse scenario ran', function (): void {
+    letterAnalysis('too', 'approved', ['primary' => ['approved', null]]);
+    $tokio = letterAnalysis('tokio', 'rejected', [
+        'primary' => ['rejected', null], 'spouse' => ['rejected', null], 'joint' => ['rejected', null],
+    ]);
+    tokioLetterSetup([
+        [letterQuote($tokio, 'primary'), '111', 'token-primary'],
+        [letterQuote($tokio, 'spouse'), '222', 'token-spouse'],
+        [letterQuote($tokio, 'joint'), '333', 'token-joint'],
+    ]);
+    Http::fake([tokioLetterEndpoint() => Http::response($this->pdf, 200, ['Content-Type' => 'application/pdf'])]);
+    $joint = route('insurance-analyses.refusal-letter', ['analysis' => $tokio->id, 'quote' => letterQuote($tokio, 'joint')->id]);
+    $this->actingAs($this->user)->withSession(['2fa_passed' => true]);
+
+    $this->getJson(route('insurance-analyses.data', $this->lead))
+        ->assertJsonPath('data.analyses.1.actions.refusal_letter.url', $joint)
+        ->assertJsonPath('data.analyses.1.actions.refusal_letter.scenario', 'joint');
+    foreach (['primary', 'spouse'] as $kind) {
+        $this->get(route('insurance-analyses.refusal-letter', ['analysis' => $tokio->id, 'quote' => letterQuote($tokio, $kind)->id]))->assertNotFound();
+    }
+    $this->get($joint)->assertOk()->assertDownload();
+    Http::assertSentCount(1);
+    Http::assertSent(fn (Request $request): bool => $request->hasHeader('sqCdCotac', '333') && $request->hasHeader('token', 'token-joint'));
+});
+
+it('keeps the Tokio letter unavailable without an identifiable refused quote', function (string $case): void {
+    $tokio = letterAnalysis('tokio', 'rejected', ['primary' => ['rejected', null]]);
+    $quote = letterQuote($tokio, 'primary');
+    tokioLetterSetup([[$quote, $case === 'missing-quote-id' ? null : '856037772', $case === 'missing-token' ? null : '1795698531099511540']]);
+    if ($case !== 'all-refused') {
+        letterAnalysis('too', 'approved', ['primary' => ['approved', null]]);
+    }
+    $user = $case === 'other-company' ? User::factory()->create(['company_id' => Imobiliaria::factory()->create()->id]) : $this->user;
+    $this->actingAs($user)->withSession(['2fa_passed' => true]);
+
+    $response = $this->get(route('insurance-analyses.refusal-letter', ['analysis' => $tokio->id, 'quote' => $quote->id]));
+    $case === 'other-company' ? $response->assertForbidden() : $response->assertNotFound();
+    if ($case !== 'other-company') {
+        $this->getJson(route('insurance-analyses.data', $this->lead))
+            ->assertJsonPath('data.analyses.0.actions.refusal_letter.available', false)
+            ->assertJsonPath('data.analyses.0.actions.refusal_letter.url', null);
+    }
+    Http::assertNothingSent();
+})->with(['missing-token', 'missing-quote-id', 'all-refused', 'other-company']);
+
+it('returns to the page without storing when Tokio does not deliver a PDF', function (int $status, string $body): void {
+    letterAnalysis('too', 'approved', ['primary' => ['approved', null]]);
+    $tokio = letterAnalysis('tokio', 'rejected', ['primary' => ['rejected', null]]);
+    $quote = letterQuote($tokio, 'primary');
+    tokioLetterSetup([[$quote, '856037772', '1795698531099511540']]);
+    Http::fake([tokioLetterEndpoint() => Http::response($body, $status)]);
+
+    $this->actingAs($this->user)->withSession(['2fa_passed' => true])
+        ->get(route('insurance-analyses.refusal-letter', ['analysis' => $tokio->id, 'quote' => $quote->id]))
+        ->assertRedirect(route('insurance-analyses.lead', $this->lead))->assertSessionHas('error');
+    expect(Storage::disk('local')->allFiles())->toBe([])
+        ->and($tokio->fresh()->status)->toBe('rejected');
+    Http::assertSentCount(1);
+})->with([
+    'not a PDF' => [200, '<html>erro</html>'],
+    'HTTP error' => [500, '{"mensagem":"erro"}'],
+]);

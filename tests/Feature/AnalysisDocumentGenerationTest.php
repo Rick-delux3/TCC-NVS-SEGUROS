@@ -154,6 +154,55 @@ it('never fetches refusal letters with an approval or a technical failure', func
     Http::assertNothingSent();
 })->with([[['approved', 'rejected']], [['failed', 'rejected']]]);
 
+it('attaches the Tokio carta de parecer of the joint refusal to the unanimous refusal e-mail', function () {
+    config([
+        'services.tokio.enabled' => true,
+        'services.tokio.base_url' => 'https://apim-act.tokiomarine.com.br/massificados/cotador-fianca-service-w/api',
+        'services.tokio.codigo_corretor' => '47621', 'services.tokio.cpf_usuario' => '52998224725', 'services.tokio.senha_operadora' => 'operadora',
+    ]);
+    $this->mock(\App\Services\Insurance\TokioAuthentication::class)->shouldReceive('requestToken')
+        ->andReturn(['success' => true, 'access_token' => 'apim-token']);
+    $endpoint = 'https://apim-act.tokiomarine.com.br/massificados/cotador-fianca-service-w/api/impressao/cartaParecer';
+    Http::fake([$endpoint => Http::response(testLetterPdf(), 200, ['Content-Type' => 'application/pdf'])]);
+
+    $batch = documentBatch(['rejected']);
+    $analysis = $batch->analyses()->first();
+    $analysis->update(['provider' => 'tokio', 'quote_id' => '111']);
+    $round = \App\Models\InsuranceAnalysisRound::query()->create([
+        'attempt_id' => 'documents', 'insurance_analysis_batch_id' => $batch->id, 'is_reanalysis' => false,
+        'lead_snapshot' => [], 'lease_start_date' => '2026-11-13', 'lease_end_date' => '2029-05-13',
+    ]);
+    $run = $analysis->providerRuns()->create(['insurance_analysis_round_id' => $round->id]);
+    foreach (['primary' => '111', 'spouse' => '222', 'joint' => '333'] as $kind => $sqCdCotac) {
+        $run->scenarios()->create(['kind' => $kind])->quotes()->create([
+            'insurance_analysis_batch_id' => $batch->id, 'lead_id' => $batch->lead_id, 'provider' => 'tokio',
+            'product' => 'fianca_locaticia_residencial', 'status' => 'rejected', 'plan_key' => 'default', 'quote_id' => $sqCdCotac,
+            'multiple' => 30, 'installments' => 30, 'payment_type' => 'credito', 'lease_start_date' => '2026-11-13', 'lease_end_date' => '2029-05-13',
+            'response_payload' => ['response' => ['cotacaoInfo' => ['sqCdCotac' => (int) $sqCdCotac, 'cdSitucCotac' => 'REC', 'token' => 'token-'.$kind]]],
+        ]);
+    }
+
+    $attachments = app(AnalysisDocumentService::class)->generate($batch, 'documents');
+
+    expect($attachments)->toHaveCount(1)
+        ->and($attachments[0]['name'])->toBe('carta-recusa-'.$analysis->id.'.pdf')
+        ->and(file_get_contents($attachments[0]['path']))->toBe(testLetterPdf());
+    Http::assertSentCount(1);
+    Http::assertSent(fn ($request): bool => $request->method() === 'GET' && $request->url() === $endpoint
+        && $request->hasHeader('sqCdCotac', '333') && $request->hasHeader('token', 'token-joint'));
+});
+
+it('does not call Tokio for a refusal without the quote token', function () {
+    config(['services.tokio.enabled' => true]);
+    $batch = documentBatch(['rejected']);
+    $analysis = $batch->analyses()->first();
+    $analysis->update(['provider' => 'tokio']);
+
+    expect(fn () => app(ProviderRefusalLetterService::class)->fetch($batch, 'documents', $analysis->id))
+        ->toThrow(RuntimeException::class, 'Cotação recusada da Tokio não identificada');
+    Http::assertNothingSent();
+});
+
 it('keeps a technical failure without approval out of document delivery', function () {
     $batch = documentBatch(['failed', 'rejected']);
     expect(fn () => app(AnalysisDocumentService::class)->generate($batch, 'documents'))->toThrow(AnalysisDocumentsNotReady::class);

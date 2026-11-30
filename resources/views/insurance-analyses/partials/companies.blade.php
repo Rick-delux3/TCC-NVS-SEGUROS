@@ -108,7 +108,7 @@
                         @endif
                         @php($refusalLetter = $analysis['actions']['refusal_letter'] ?? ['available' => false, 'url' => null])
                     </div>
-                    @if ($provider !== 'tokio' && $analysis && $refusalLetter['available'] && filled($refusalLetter['url']))
+                    @if ($analysis && $refusalLetter['available'] && filled($refusalLetter['url']))
                         <div class="px-3 pb-3 d-flex flex-column gap-2">
                             <a href="{{ $refusalLetter['url'] }}"
                                 class="ia-refusal-download btn btn-outline-primary d-flex align-items-center justify-content-center gap-2 px-3 py-3 w-100"
@@ -122,10 +122,6 @@
                                 <span>Baixar carta de recusa</span>
                             </a>
                             <p id="refusal-letter-description-{{ $provider }}" class="small text-body-secondary text-center mb-0">{{ ($refusalLetter['scenario'] ?? null) === 'joint' ? 'PDF da análise conjunta.' : 'Documento em PDF.' }}</p>
-                        </div>
-                    @elseif ($provider === 'tokio' && ($analysis['status'] ?? null) === 'rejected')
-                        <div class="px-3 pb-3" data-refusal-letter-unavailable="tokio">
-                            <p class="small text-body-secondary mb-0" role="status">Carta de recusa não disponivel</p>
                         </div>
                     @endif
                     @php($quotePdf = $analysis['actions']['quote_pdf'] ?? ['state' => null, 'url' => null])

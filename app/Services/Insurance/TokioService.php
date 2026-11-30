@@ -68,16 +68,35 @@ class TokioService
      */
     public function quotePdf(string $sqCdCotac, string $quoteToken): string
     {
+        return $this->printDocument('/impressao/cotacao', 'quote_pdf', 'o PDF da cotação', $sqCdCotac, $quoteToken);
+    }
+
+    /**
+     * GET {base}/impressao/cartaParecer — PDF da carta de parecer (recusa) da cotação.
+     * Mesmo contrato do impresso da cotação: credenciais da operadora, sqCdCotac
+     * e o token da cotação (cotacaoInfo.token do /cotar, presente também na recusa REC).
+     */
+    public function refusalLetter(string $sqCdCotac, string $quoteToken): string
+    {
+        return $this->printDocument('/impressao/cartaParecer', 'refusal_letter', 'a carta de recusa', $sqCdCotac, $quoteToken);
+    }
+
+    /**
+     * Impressos da Tokio (Serviços REST > Impressos): GET só com headers,
+     * retorno application/pdf binário validado antes de sair do serviço.
+     */
+    private function printDocument(string $path, string $operation, string $document, string $sqCdCotac, string $quoteToken): string
+    {
         if (! config('services.tokio.enabled', false)) {
             throw new \RuntimeException('A integração Tokio está desativada.');
         }
-        if (preg_match('/^\d+$/D', $sqCdCotac) !== 1 || preg_match('/^[A-Za-z0-9\-]+$/D', $quoteToken) !== 1) {
-            throw new \RuntimeException('Identificação da cotação Tokio incompleta para o PDF.');
+        if (! TokioQuoteResponse::validDocumentReference($sqCdCotac, $quoteToken)) {
+            throw new \RuntimeException("Identificação da cotação Tokio incompleta para {$document}.");
         }
         $base = $this->baseUrl();
         $headers = $this->credentialHeaders();
         if ($base === null || $headers === null) {
-            throw new \RuntimeException('Configuração da Tokio incompleta para o PDF da cotação.');
+            throw new \RuntimeException("Configuração da Tokio incompleta para {$document}.");
         }
         $token = $this->authentication->requestToken();
         if (! $token['success']) {
@@ -90,14 +109,16 @@ class TokioService
                 ->withHeaders($headers + ['sqCdCotac' => $sqCdCotac, 'token' => $quoteToken])
                 ->accept('application/pdf, application/json')
                 ->connectTimeout(10)->timeout((int) config('analysis_documents.download_timeout', 25))
-                ->withoutRedirecting()->get($base.'/impressao/cotacao');
-        } catch (\Illuminate\Http\Client\ConnectionException) {
-            $this->log('warning', 'Falha no fluxo da Tokio', ['operation' => 'quote_pdf', 'error' => 'Falha de conexão.']);
-            throw new \RuntimeException('Falha de conexão com a Tokio ao obter o PDF da cotação.');
+                ->withoutRedirecting()->get($base.$path);
+        } catch (\Illuminate\Http\Client\ConnectionException $exception) {
+            // Código cURL sanitizado (DNS, timeout, recusa) para separar instabilidade de rede de erro da Tokio.
+            $diagnostics = app(InsuranceDiagnosticSanitizer::class)->connectionFailure($exception, $operation, [$headers, $token, $quoteToken]);
+            $this->log('warning', 'Falha no fluxo da Tokio', ['operation' => $operation, 'error' => 'Falha de conexão.', 'diagnostics' => $diagnostics]);
+            throw new \RuntimeException("Falha de conexão com a Tokio ao obter {$document}.");
         }
-        $this->log('info', 'Resposta HTTP da Tokio', ['operation' => 'quote_pdf', 'http_status' => $response->status()]);
+        $this->log('info', 'Resposta HTTP da Tokio', ['operation' => $operation, 'http_status' => $response->status()]);
         if (! $response->successful()) {
-            throw new \RuntimeException('A Tokio não disponibilizou o PDF da cotação. HTTP '.$response->status());
+            throw new \RuntimeException("A Tokio não disponibilizou {$document}. HTTP ".$response->status());
         }
 
         return $documents->validatePdf($response->body());

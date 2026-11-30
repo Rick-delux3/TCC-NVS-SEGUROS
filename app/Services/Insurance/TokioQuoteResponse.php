@@ -6,6 +6,26 @@ class TokioQuoteResponse
 {
     public function __construct(private readonly InsuranceDiagnosticSanitizer $sanitizer) {}
 
+    /**
+     * Identificação usada pelos impressos da Tokio (PDF da cotação e carta de parecer):
+     * sqCdCotac (quote_id) + token da cotação devolvido pelo /cotar.
+     *
+     * @return array{sq_cd_cotac: string, token: string}|null
+     */
+    public static function documentReference(\App\Models\InsuranceQuote $quote): ?array
+    {
+        $sqCdCotac = (string) $quote->quote_id;
+        $token = data_get($quote->providerResponsePayload(), 'response.cotacaoInfo.token');
+        $token = is_scalar($token) ? (string) $token : '';
+
+        return self::validDocumentReference($sqCdCotac, $token) ? ['sq_cd_cotac' => $sqCdCotac, 'token' => $token] : null;
+    }
+
+    public static function validDocumentReference(string $sqCdCotac, string $token): bool
+    {
+        return preg_match('/^\d+$/D', $sqCdCotac) === 1 && preg_match('/^[A-Za-z0-9\-]+$/D', $token) === 1;
+    }
+
     /** @return list<string> */
     public function dangerMessages(array $payload, array $context = []): array
     {
