@@ -194,8 +194,7 @@ class PottencialService
             if ($this->authenticationFailure !== null) {
                 return $this->authenticationFailure;
             }
-            Log::error('Falha inesperada ao chamar API da Pottencial', [
-            ]);
+            Log::error('Falha inesperada ao chamar API da Pottencial', $this->exceptionContext($e, $endpoint, [$payload]));
 
             return [
                 'success' => false,
@@ -246,8 +245,7 @@ class PottencialService
             if ($this->authenticationFailure !== null) {
                 return $this->authenticationFailure;
             }
-            Log::error('Falha inesperada ao consultar API da Pottencial', [
-            ]);
+            Log::error('Falha inesperada ao consultar API da Pottencial', $this->exceptionContext($e, $endpoint));
 
             return [
                 'success' => false,
@@ -261,6 +259,18 @@ class PottencialService
                 'error' => $e->getMessage(),
             ];
         }
+    }
+
+    private function exceptionContext(\Throwable $e, string $endpoint, array $sources = []): array
+    {
+        $message = app(InsuranceDiagnosticSanitizer::class)->sanitizeMessages([$e->getMessage()], $sources)[0];
+
+        return [
+            'endpoint' => $endpoint,
+            'exception' => $e::class,
+            'timeout' => preg_match('/cURL error 28|timed out/i', $e->getMessage()) === 1,
+            'message' => \Illuminate\Support\Str::limit($message, 300),
+        ];
     }
 
     private function ensureEnabled(): void
