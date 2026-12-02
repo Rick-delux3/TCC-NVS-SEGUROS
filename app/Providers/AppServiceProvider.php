@@ -3,6 +3,12 @@
 namespace App\Providers;
 
 use App\Models\Corretor;
+use App\Models\InsuranceAnalysis;
+use App\Models\InsuranceAnalysisBatch;
+use App\Models\InsuranceQuote;
+use App\Models\Lead;
+use App\Observers\InsuranceAnalysisStateObserver;
+use App\Observers\LeadActivityObserver;
 use App\Support\CorretorPermissions;
 use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Cache\RateLimiting\Limit;
@@ -26,6 +32,11 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        InsuranceAnalysis::observe(InsuranceAnalysisStateObserver::class);
+        InsuranceAnalysisBatch::observe(InsuranceAnalysisStateObserver::class);
+        InsuranceQuote::observe(InsuranceAnalysisStateObserver::class);
+        Lead::observe(LeadActivityObserver::class);
+
         ResetPassword::createUrlUsing(function (object $notifiable, string $token): string {
             return rtrim((string) config('app.url'), '/').route('password.reset', [
                 'token' => $token,
@@ -39,6 +50,31 @@ class AppServiceProvider extends ServiceProvider
         */
         RateLimiter::for('simulation-page', function (Request $request) {
             return Limit::perMinute(120)->by($request->ip());
+        });
+
+        RateLimiter::for('tcc-auth-pages', function (Request $request): Limit {
+            if (config('branding.active', 'tcc') !== 'tcc' || ! $request->isMethodSafe()) {
+                return Limit::none();
+            }
+
+            return Limit::perMinute(30)->by($request->ip())
+                ->response(function (Request $request, array $headers): \Illuminate\Http\Response {
+                    return response('Muitos acessos. Aguarde um minuto antes de tentar novamente.', 429, $headers);
+                });
+        });
+
+        RateLimiter::for('broker-access', function (Request $request): Limit {
+            if (config('branding.active', 'tcc') === 'tcc' && $request->isMethodSafe()) {
+                return Limit::none();
+            }
+
+            $scope = $request->isMethodSafe() ? 'pages:' : 'credentials:';
+
+            return Limit::perMinute(5)->by($scope.$request->ip());
+        });
+
+        RateLimiter::for('company-login-access', function (Request $request): Limit {
+            return Limit::perMinute(5)->by($request->ip());
         });
 
         /*

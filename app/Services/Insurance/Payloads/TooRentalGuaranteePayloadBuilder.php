@@ -2,17 +2,15 @@
 
 namespace App\Services\Insurance\Payloads;
 
-use App\Models\InsuranceAnalysis;
+use App\Enums\TipoLocacao;
+use App\Models\InsuranceExecution;
 use App\Models\Lead;
+use App\Rules\CpfOrCnpj;
 use Illuminate\Support\Carbon;
-use App\Services\CpfLookupService;
+use Illuminate\Support\Facades\Validator;
 
 class TooRentalGuaranteePayloadBuilder
 {
-    public function __construct(
-        private CpfLookupService $cpfLookupService
-    )
-    {}
     /**
      * Monta o payload para:
      *
@@ -21,14 +19,14 @@ class TooRentalGuaranteePayloadBuilder
      * Esse é o primeiro payload da Too.
      * Ele cria a ficha/proposta de seguro fiança.
      */
-    public function buildFichaPayload(InsuranceAnalysis $analysis): array
+    public function buildFichaPayload(InsuranceExecution $analysis): array
     {
         $this->loadRelations($analysis);
 
         $lead = $analysis->lead;
 
-        if (!$lead) {
-            throw new \RuntimeException('Lead não encontrado para montar payload da Too.');
+        if (! $lead) {
+            throw new \App\Exceptions\InvalidInsuranceAnalysisPayload('Lead não encontrado para montar payload da Too.');
         }
 
         $this->validateBaseLeadData($lead);
@@ -37,31 +35,7 @@ class TooRentalGuaranteePayloadBuilder
             'cnpjCorretor' => $this->brokerCnpj(),
             'razaoSocialCorretor' => $this->brokerName(),
 
-            'pretendentes' => [
-                $this->pretendentePayload($lead),
-            ],
-
-            'locacao' => $this->locacaoPayload($lead)
-        ];
-    }
-
-    public function buildBasicDataPayload(InsuranceAnalysis $analysis): array
-    {
-        $this->loadRelations($analysis);
-
-        $lead = $analysis->lead;
-
-        if (!$lead) {
-            throw new \RuntimeException('Lead não encontrado para montar payload de atualização de dados básicos da Too.');
-        }
-
-        $this->validateBaseLeadData($lead);
-
-        return [
-            
-            'pretendentes' =>  [
-                $this->pretendentePayload($lead),
-            ],
+            'pretendentes' => $this->quoteApplicants($analysis),
 
             'locacao' => $this->locacaoPayload($lead),
 
@@ -76,20 +50,23 @@ class TooRentalGuaranteePayloadBuilder
      *
      * Esse payload deve ser usado depois que a ficha/proposta já existir.
      */
-    public function buildQuotePayload(InsuranceAnalysis $analysis, string|int $numeroFicha): array
+    public function buildQuotePayload(InsuranceExecution $analysis, string|int $numeroFicha): array
     {
         $this->loadRelations($analysis);
 
         $lead = $analysis->lead;
 
-        if (!$lead) {
-            throw new \RuntimeException('Lead não encontrado para montar payload de cotação da Too.');
+        if (! $lead) {
+            throw new \App\Exceptions\InvalidInsuranceAnalysisPayload('Lead não encontrado para montar payload de cotação da Too.');
         }
 
         $this->validateBaseLeadData($lead);
 
         $startDate = $this->leaseStartDate($analysis);
         $endDate = $this->leaseEndDate($analysis, $startDate);
+
+        $this->validateQuoteSettings();
+        $numeroFicha = $this->proposalNumber($numeroFicha);
 
         return [
             'cnpjCorretor' => $this->brokerCnpj(),
@@ -102,34 +79,85 @@ class TooRentalGuaranteePayloadBuilder
              */
             'numeroFicha' => $numeroFicha,
 
-            /*
-             * A collection usa formato Y/m/d.
-             */
-            'inicioVigenciaContratoLocacao' => $startDate->format('Y/m/d'),
-            'finalVigenciaContratoLocacao' => $endDate->format('Y/m/d'),
+            'inicioVigenciaContratoLocacao' => $startDate->format('Y-m-d'),
+            'finalVigenciaContratoLocacao' => $endDate->format('Y-m-d'),
 
             'indiceDeReajusteAluguel' => config('services.too.default_rent_adjustment_index', 'IGP_M'),
             'periodoIndenitario' => (int) config('services.too.default_indemnity_period', 30),
 
-            /*
-             * Mantemos configurável porque algumas APIs interpretam comissão
-             * como 0.10 e outras como 10. Se a Too recusar, basta ajustar no .env.
-             */
-            'percentualComissao' => (float) config('services.too.default_commission_percentage', 0.25),
+            'percentualComissao' => $this->commissionPercentage(),
 
             'coberturas' => $this->coverages($lead),
         ];
     }
 
+    public function buildQuotePdfPayload(InsuranceExecution $analysis, string|int $numeroFicha): array
+    {
+        $analysis->loadMissing('lead');
+        $lead = $analysis->lead;
+        if (! $lead || ($lead->tipo_solicitante === 'imobiliaria_cadastrada' && ! $lead->company_id)) {
+            throw new \App\Exceptions\InvalidInsuranceAnalysisPayload('Lead ou vínculo da imobiliária ausente para o PDF da Too.');
+        }
+
+        // A Too exige a quantidade máxima permitida pela vigência (29x sem entrada em 30 meses),
+        // a mesma gravada na seleção exibida no card (HML 26/11/2026: 30 retorna 400).
+        $installments = filter_var(
+            data_get($analysis->providerResponsePayload(), 'payment.selection.count'),
+            FILTER_VALIDATE_INT,
+            ['options' => ['min_range' => 1, 'max_range' => 60]],
+        );
+        if ($installments === false) {
+            throw new \App\Exceptions\InvalidInsuranceAnalysisPayload('Condição de parcelamento da Too indisponível para o PDF da cotação.');
+        }
+
+        return [
+            'numeroFicha' => $this->proposalNumber($numeroFicha),
+            'formaPagamento' => [
+                'tipoPagamento' => $lead->tipo_solicitante === 'imobiliaria_cadastrada' ? 2 : 1,
+                'tipoEntrada' => 2,
+                'opcaoParcelamento' => [['tipoOpcaoParcelamento' => 2, 'quantidadeParcelas' => $installments]],
+            ],
+        ];
+    }
+
+    private function proposalNumber(string|int $number): int
+    {
+        $number = filter_var($number, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+        if ($number === false) {
+            throw new \App\Exceptions\InvalidInsuranceAnalysisPayload('Número da ficha inválido para envio à Too.');
+        }
+
+        return $number;
+    }
+
+    private function validateQuoteSettings(): void
+    {
+        if (config('services.too.default_rent_adjustment_index', 'IGP_M') !== 'IGP_M'
+            || (string) config('services.too.default_indemnity_period', 30) !== '30') {
+            throw new \App\Exceptions\InvalidInsuranceAnalysisPayload('A cotação Too deve usar IGP_M e período indenitário de 30 meses.');
+        }
+    }
+
+    private function commissionPercentage(): float
+    {
+        $commission = config('services.too.default_commission_percentage', 15.0);
+        if (! is_numeric($commission) || ! is_finite((float) $commission) || $commission < 10 || $commission > 40) {
+            throw new \App\Exceptions\InvalidInsuranceAnalysisPayload('Comissão Too deve estar entre 10 e 40, em pontos percentuais (15.0 para 15%).');
+        }
+
+        return (float) $commission;
+    }
+
     private function pretendentePayload(Lead $lead): array
     {
         return [
-            'nome' => $lead->nome,
+            'nome' => $lead->rentalApplicantNameForCpf(),
             'nomeSocial' => null,
-            'cpf' => $this->onlyNumbers($lead->cpf),
+            'cpf' => $lead->rentalApplicantCpf(),
             'dataNascimento' => $this->birthdateForToo($lead),
 
-            'residiraImovel' => $this->configBool('services.too.default_reside_property', true),
+            'residiraImovel' => $lead->tipo_locacao === TipoLocacao::RESIDENCIAL
+                && $this->configBool('services.too.default_reside_property', true),
             'responsavelFinanceiroPeloImovel' => $this->configBool('services.too.default_financial_responsible', true),
 
             'rendaFixaMensal' => $this->monthlyIncomeForToo($lead),
@@ -140,10 +168,28 @@ class TooRentalGuaranteePayloadBuilder
         ];
     }
 
+    private function quoteApplicants(InsuranceExecution $analysis): array
+    {
+        $applicants = [$this->pretendentePayload($analysis->lead)];
+        if ($analysis instanceof \App\Models\InsuranceQuote && $analysis->scenario->kind === 'joint') {
+            $spouse = app(\App\Services\Insurance\InsuranceLeadSnapshot::class)->restore(
+                $analysis->scenario->providerRun->round->lead_snapshot, 'spouse',
+            );
+            $this->validateBaseLeadData($spouse);
+            $applicants[] = array_replace($this->pretendentePayload($spouse), ['principal' => false]);
+        }
+
+        return $applicants;
+    }
+
     private function locacaoPayload(Lead $lead): array
     {
         return [
-            'finalidadeLocacao' => config('services.too.default_rental_purpose', 'Residencial'),
+            'finalidadeLocacao' => match ($lead->tipo_locacao) {
+                TipoLocacao::RESIDENCIAL => 'Residencial',
+                TipoLocacao::COMERCIAL => 'Comercial',
+                default => throw new \App\Exceptions\InvalidInsuranceAnalysisPayload('Informe a finalidade residencial ou comercial da locação para a Too.'),
+            },
             'cep' => $this->onlyNumbers($lead->endereco?->cep),
             'logradouro' => $lead->endereco?->logradouro,
             'numero' => $lead->endereco?->numero ?: 'S/N',
@@ -162,9 +208,10 @@ class TooRentalGuaranteePayloadBuilder
      *
      * Não use lead.imobiliaria aqui, porque no seu banco esse campo pode ser string.
      */
-    private function loadRelations(InsuranceAnalysis $analysis): void
+    private function loadRelations(InsuranceExecution $analysis): void
     {
         $analysis->loadMissing([
+            'lead.lead_empresa',
             'lead.company',
             'lead.endereco',
             'lead.despesas',
@@ -187,6 +234,10 @@ class TooRentalGuaranteePayloadBuilder
     {
         $aluguel = $this->expenseValue($lead, 'valor_aluguel') ?? 0.0;
 
+        if ($lead->tipo_solicitante === 'locatario') {
+            return ['valorAluguel' => $this->money($aluguel)];
+        }
+
         $agua = $this->valorAgua($lead);
         $luz = $this->valorLuz($lead);
 
@@ -199,16 +250,11 @@ class TooRentalGuaranteePayloadBuilder
             'valorIptu' => $this->optionalCoverage($this->expenseValue($lead, 'valor_iptu')),
             'valorLuz' => $this->optionalCoverage($luz),
 
-            /*
-             * A Too permite valores iguais ao aluguel ou zero.
-             * Para sandbox, deixamos danos ao imóvel igual ao aluguel
-             * e os demais zerados.
-             */
             'valorDanosAoImovel' => $this->money($aluguel),
             'valorDanosAMoveis' => 0.0,
-            'valorMultasContratuais' => 0.0,
-            'valorPinturaExterna' => 0.0,
-            'valorPinturaInterna' => 0.0,
+            'valorMultasContratuais' => $this->money($aluguel),
+            'valorPinturaExterna' => $this->money($aluguel),
+            'valorPinturaInterna' => $this->money($aluguel),
         ];
 
         /*
@@ -229,7 +275,11 @@ class TooRentalGuaranteePayloadBuilder
             return null;
         }
 
-        return $this->money(max($value, 15));
+        if ($value < 15) {
+            throw new \App\Exceptions\InvalidInsuranceAnalysisPayload('Encargos opcionais da Too devem ser zero ou pelo menos 15. Corrija os valores informados.');
+        }
+
+        return $this->money($value);
     }
 
     /**
@@ -264,29 +314,38 @@ class TooRentalGuaranteePayloadBuilder
             return null;
         }
 
+        if (! is_numeric($value) || ! is_finite((float) $value) || (float) $value < 0) {
+            throw new \App\Exceptions\InvalidInsuranceAnalysisPayload('Valor de despesa inválido para envio à Too.');
+        }
+
         return (float) $value;
     }
 
     private function validateBaseLeadData(Lead $lead): void
     {
-        if (!filled($lead->nome)) {
-            throw new \RuntimeException('Nome do pretendente não informado para envio à Too.');
+        if (! filled($lead->rentalApplicantNameForCpf())) {
+            throw new \App\Exceptions\InvalidInsuranceAnalysisPayload('Nome do pretendente não informado para envio à Too.');
         }
 
-        if (!filled($lead->cpf)) {
-            throw new \RuntimeException('CPF do pretendente não informado para envio à Too.');
+        if (Validator::make(
+            ['cpf' => $lead->rentalApplicantCpf()],
+            ['cpf' => ['bail', 'required', 'string', 'size:11', new CpfOrCnpj]],
+        )->fails()) {
+            throw new \App\Exceptions\InvalidInsuranceAnalysisPayload('CPF do pretendente/responsável inválido para envio à Too.');
         }
 
-        if (strlen($this->onlyNumbers($lead->cpf)) !== 11) {
-            throw new \RuntimeException('CPF do pretendente deve conter 11 dígitos para envio à Too.');
+        $this->birthdateForToo($lead);
+        $this->locacaoPayload($lead);
+        $this->employmentTypeForToo();
+        $this->professionForToo();
+        $this->coverages($lead);
+
+        if (! $lead->endereco) {
+            throw new \App\Exceptions\InvalidInsuranceAnalysisPayload('Endereço do imóvel não encontrado para envio à Too.');
         }
 
-        if (!$lead->endereco) {
-            throw new \RuntimeException('Endereço do imóvel não encontrado para envio à Too.');
-        }
-
-        if(!filled($lead->endereco?->numero)){
-            throw new \RuntimeException('Número do imóvel não informado para envio à Too.');
+        if (! filled($lead->endereco?->numero)) {
+            throw new \App\Exceptions\InvalidInsuranceAnalysisPayload('Número do imóvel não informado para envio à Too.');
         }
 
         $requiredAddressFields = [
@@ -295,48 +354,45 @@ class TooRentalGuaranteePayloadBuilder
             'bairro' => 'bairro',
             'cidade_imovel' => 'cidade',
             'estado' => 'UF',
-            'numero' => 'numero'
+            'numero' => 'numero',
         ];
 
         foreach ($requiredAddressFields as $field => $label) {
-            if (!filled($lead->endereco->{$field} ?? null)) {
-                throw new \RuntimeException("Campo obrigatório ausente para Too: {$label}.");
+            if (! filled($lead->endereco->{$field} ?? null)) {
+                throw new \App\Exceptions\InvalidInsuranceAnalysisPayload("Campo obrigatório ausente para Too: {$label}.");
             }
         }
 
         $aluguel = $this->expenseValue($lead, 'valor_aluguel') ?? 0.0;
 
         if ($aluguel < 200) {
-            throw new \RuntimeException('Valor do aluguel para Too deve ser no mínimo 200.');
+            throw new \App\Exceptions\InvalidInsuranceAnalysisPayload('Valor do aluguel para Too deve ser no mínimo 200.');
         }
 
         $rendaMensal = $this->monthlyIncomeForToo($lead);
 
         if ($rendaMensal <= 0) {
-            throw new \RuntimeException('Renda fixa mensal inválida para envio à Too.');
+            throw new \App\Exceptions\InvalidInsuranceAnalysisPayload('Renda fixa mensal inválida para envio à Too.');
         }
 
-        $total = $aluguel
-            + ($this->expenseValue($lead, 'valor_condominio') ?? 0)
-            + ($this->expenseValue($lead, 'valor_iptu') ?? 0)
-            + ($this->expenseValue($lead, 'valor_gas') ?? 0)
-            + $this->valorAgua($lead)
-            + $this->valorLuz($lead);
+        $total = array_sum(\Illuminate\Support\Arr::only($this->coverages($lead), [
+            'valorAluguel', 'valorCondominio', 'valorIptu', 'valorGas', 'valorAgua', 'valorLuz',
+        ]));
 
         if ($total > 24999) {
-            throw new \RuntimeException('A soma de aluguel + encargos não pode ultrapassar 24999 para a Too.');
+            throw new \App\Exceptions\InvalidInsuranceAnalysisPayload('A soma de aluguel + encargos não pode ultrapassar 24999 para a Too.');
         }
 
-        if (!$this->brokerCnpj()) {
-            throw new \RuntimeException('TOO_BROKER_CNPJ não configurado.');
+        if (! $this->brokerCnpj()) {
+            throw new \App\Exceptions\InvalidInsuranceAnalysisPayload('TOO_BROKER_CNPJ não configurado.');
         }
 
-        if (!$this->brokerName()) {
-            throw new \RuntimeException('TOO_BROKER_NAME não configurado.');
+        if (! $this->brokerName()) {
+            throw new \App\Exceptions\InvalidInsuranceAnalysisPayload('TOO_BROKER_NAME não configurado.');
         }
     }
 
-    private function leaseStartDate(InsuranceAnalysis $analysis): Carbon
+    private function leaseStartDate(InsuranceExecution $analysis): Carbon
     {
         if ($analysis->lease_start_date) {
             return Carbon::parse($analysis->lease_start_date);
@@ -345,7 +401,7 @@ class TooRentalGuaranteePayloadBuilder
         return now();
     }
 
-    private function leaseEndDate(InsuranceAnalysis $analysis, Carbon $startDate): Carbon
+    private function leaseEndDate(InsuranceExecution $analysis, Carbon $startDate): Carbon
     {
         if ($analysis->lease_end_date) {
             return Carbon::parse($analysis->lease_end_date);
@@ -388,36 +444,36 @@ class TooRentalGuaranteePayloadBuilder
 
         return filter_var($value, FILTER_VALIDATE_BOOLEAN);
     }
-    
+
     private function monthlyIncomeForToo(Lead $lead): float
     {
         $aluguel = $this->expenseValue($lead, 'valor_aluguel') ?? 0.0;
 
         return $this->money($aluguel * 4);
     }
-    /**
- * Busca a data de nascimento do pretendente usando o CpfLookupService.
- *
- * No ambiente de testes, se a API falhar, pode usar fallback.
- * Em produção, o ideal é configurar CPF_LOOKUP_FAILS_ANALYSIS=true
- * para não enviar data falsa para a seguradora.
- */
+
     private function birthdateForToo(Lead $lead): string
     {
-        $birthdate = $this->cpfLookupService->birthdateForToo($lead->cpf);
+        $birthdate = $lead->getAttributes()['data_nascimento'] ?? null;
 
-        if ($birthdate) {
-            return $birthdate;
+        if ($birthdate instanceof \DateTimeInterface) {
+            $birthdate = $birthdate->format('Y-m-d');
         }
 
-        if (config('services.cpf_lookup.fail_analysis_if_missing_birthdate', false)) {
-            throw new \RuntimeException('Não foi possível obter a data de nascimento do CPF para envio à Too.');
+        if (is_string($birthdate) && preg_match('/^\d{4}-\d{2}-\d{2} 00:00:00$/', $birthdate)) {
+            $birthdate = substr($birthdate, 0, 10);
         }
 
-        return config('services.cpf_lookup.fallback_birthdate', '1985/12/10');
+        if (Validator::make(
+            ['data_nascimento' => $birthdate],
+            ['data_nascimento' => ['bail', 'required', 'date_format:Y-m-d', 'before_or_equal:today']],
+        )->fails()) {
+            throw new \App\Exceptions\InvalidInsuranceAnalysisPayload('Informe uma data de nascimento válida do pretendente/responsável antes de enviar à Too.');
+        }
+
+        return $birthdate;
     }
 
-    
     private function employmentTypeForToo(): string
     {
         $value = (string) config('services.too.default_employment', 'Clt');
@@ -444,8 +500,8 @@ class TooRentalGuaranteePayloadBuilder
             'estudante' => 'Estudante',
         ];
 
-        if (!isset($map[$normalized])) {
-            throw new \RuntimeException(
+        if (! isset($map[$normalized])) {
+            throw new \App\Exceptions\InvalidInsuranceAnalysisPayload(
                 "Vínculo empregatício inválido para Too: {$value}. Use Clt, Autonomo, Empresario, Aposentado ou outro valor aceito."
             );
         }
@@ -453,20 +509,18 @@ class TooRentalGuaranteePayloadBuilder
         return $map[$normalized];
     }
 
-   
     private function professionForToo(): string
     {
         $profession = (string) config('services.too.default_profession', 'Analista');
 
         $profession = trim($profession);
 
-        if ($profession === '') {
-            $profession = 'Analista';
+        if ($profession === '' || mb_strlen($profession) > 40) {
+            throw new \App\Exceptions\InvalidInsuranceAnalysisPayload('Configure uma profissão válida para a Too, com até 40 caracteres.');
         }
 
-        return mb_substr($profession, 0, 40);
+        return $profession;
     }
-
 
     private function normalizeEnumValue(?string $value): string
     {

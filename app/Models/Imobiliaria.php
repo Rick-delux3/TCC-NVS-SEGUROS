@@ -25,6 +25,7 @@ class Imobiliaria extends Model implements CanResetPasswordContract
         'city', 'state',
         'lead_form_token', 'lead_form_active',
         'lead_access_code', 'leadlovers_tag_id', 'leadlovers_tag_name',
+        'tokio_partner_code', 'porto_partner_code',
     ];
 
     protected $hidden = [
@@ -36,6 +37,12 @@ class Imobiliaria extends Model implements CanResetPasswordContract
         'lead_form_active' => 'boolean',
 
     ];
+
+    public static function simulationOptions(): \Illuminate\Database\Eloquent\Collection
+    {
+        return static::query()->where('lead_form_active', true)->orderBy('name')
+            ->get(['id', 'name', 'city', 'state', 'lead_form_active']);
+    }
 
     public function users()
     {

@@ -2,11 +2,15 @@
 
 namespace App\Models;
 
+use App\Enums\RamoAtividade;
 use App\Enums\TipoLocacao;
+use App\Enums\TipoVinculoEmpresa;
+use App\Exceptions\LeadLoversApiException;
 use App\Support\ManualLeadResultTags;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\Relations\MorphMany;
 use Illuminate\Database\Eloquent\Relations\MorphOne;
@@ -25,13 +29,36 @@ class Lead extends Model
 
     protected $table = 'leads';
 
+    protected $hidden = ['leadlovers_contact_overrides'];
+
+    public function atividadeEconomica(): BelongsTo
+    {
+        return $this->belongsTo(AtividadeEconomica::class);
+    }
+
+    public function setDescreverAtividadeAttribute(?string $descricao): void
+    {
+        if (($this->attributes['descrever_atividade'] ?? null) !== $descricao) {
+            $this->attributes['atividade_economica_id'] = null;
+        }
+
+        $this->attributes['descrever_atividade'] = $descricao;
+    }
+
     // Permite persistir os dados normalizados pelos formulários e serviços.
     protected $fillable = [
         'company_id',
         'tipo_solicitante',
         'cpf',
+        'data_nascimento',
         'tipo_locacao',
+        'motivo_contratacao',
+        'tipo_pessoa',
+        'empresa_constituida',
+        'data_fundacao_calculada',
+        'ramo_atividade',
         'descrever_atividade',
+        'atividade_economica_id',
         'estado_civil',
         'imobiliaria',
         'nome',
@@ -50,7 +77,7 @@ class Lead extends Model
         'sent_to_leadlovers_at',
         'created_by_corretor_id',
         'updated_by_corretor_id',
-        'reanalysis_unlocked_at',
+        'data_edited_at',
         'leadlovers_update_status',
         'leadlovers_update_version',
         'leadlovers_update_response',
@@ -69,12 +96,19 @@ class Lead extends Model
     ];
 
     protected $casts = [
+        'tipo_vinculo' => TipoVinculoEmpresa::class,
+        'data_fundacao_calculada' => 'immutable_date:Y-m-d',
+        'atividade_economica_id' => 'integer',
+        'data_nascimento' => 'date:Y-m-d',
+        'data_edited_at' => 'datetime',
         'tipo_locacao' => TipoLocacao::class,
+        'ramo_atividade' => RamoAtividade::class,
         'leadlovers_lead_id' => 'integer',
         'leadlovers_response' => 'array',
+        'leadlovers_contact_overrides' => 'encrypted:array',
+        'leadlovers_recovery' => 'array',
         'sent_to_leadlovers_at' => 'datetime',
         'aceite_termos' => 'boolean',
-        'reanalysis_unlocked_at' => 'datetime',
         'leadlovers_update_response' => 'array',
         'leadlovers_update_requested_at' => 'datetime',
         'leadlovers_update_at' => 'datetime',
@@ -84,6 +118,15 @@ class Lead extends Model
         'leadlovers_confirmed_tag_version' => 'integer',
         'rejected_deletion_due_at' => 'datetime',
     ];
+
+    public function leadLoversContact(string $field): ?string
+    {
+        if (! in_array($field, ['tel', 'email'], true)) {
+            throw new \InvalidArgumentException('Campo de contato inválido.');
+        }
+
+        return ($this->leadlovers_contact_overrides ?? [])[$field] ?? $this->getAttribute($field);
+    }
 
     public function scopeCreatedThroughSystem(Builder $query): Builder
     {
@@ -193,6 +236,11 @@ class Lead extends Model
         return $this->lotesAnalisesSeguro();
     }
 
+    public function latestInsuranceAnalysisBatch(): HasOne
+    {
+        return $this->hasOne(InsuranceAnalysisBatch::class)->latestOfMany();
+    }
+
     public function lotesAnalisesSeguro()
     {
         return $this->hasMany(InsuranceAnalysisBatch::class);
@@ -241,52 +289,40 @@ class Lead extends Model
         return $this->belongsTo(Corretor::class, 'updated_by_corretor_id');
     }
 
-    public function canRequestReanalysis(): bool
+    public function rentalApplicantDocument(): string
     {
-        if (! $this->reanalysis_unlocked_at) {
-            return false;
-        }
-
-        $lastAnalysis = $this->insuranceAnalyses()
-            ->latest('created_at')
-            ->first();
-
-        if (! $lastAnalysis) {
-            return true;
-        }
-
-        return $this->reanalysis_unlocked_at->gt($lastAnalysis->created_at);
+        return (string) \App\Rules\CpfOrCnpj::normalize($this->lead_empresa ? ($this->lead_empresa->cnpj ?? '') : ($this->cpf ?? ''));
     }
 
-    public function canBeSentToToo()
+    /** @return array{tpPessoa: ?string, empresaConstituida: ?string, dataFundacao: ?string} */
+    public function tokioCompanyConstitutionParameters(): array
     {
-        if (! filled($this->cpf)) {
-            return false;
-        }
-
-        if ($this->tipo_solicitante === 'locador') {
-            return false;
-        }
-
-        return in_array($this->tipo_solicitante, [
-            'imobiliaria_cadastrada',
-            'imobiliaria_nao_cadastrada',
-            'locatario',
-        ], true);
+        return [
+            'tpPessoa' => $this->tipo_pessoa,
+            'empresaConstituida' => $this->empresa_constituida,
+            'dataFundacao' => $this->data_fundacao_calculada?->format('d/m/Y'),
+        ];
     }
 
-    public function hasFinalInsuranceResultForReanalysis(): bool
+    public function rentalApplicantCpf(): string
     {
-        return in_array($this->analysis_final_status, [
-            'approved',
-            'rejected',
-        ], true);
+        return (string) \App\Rules\CpfOrCnpj::normalize($this->lead_empresa ? $this->lead_empresa->cpf_responsavel : ($this->cpf ?? ''));
     }
 
-    public function canRequestGeneralReanalysis(): bool
+    public function rentalApplicantNameForCpf(): string
     {
-        return $this->hasFinalInsuranceResultForReanalysis()
-            && filled($this->reanalysis_unlocked_at);
+        return trim((string) ($this->lead_empresa ? $this->lead_empresa->nome_responsavel : $this->nome));
+    }
+
+    public function rentalGuaranteeProduct(): string
+    {
+        return 'fianca_locaticia'.($this->tipo_locacao ? '_'.$this->tipo_locacao->value : '');
+    }
+
+    public function canBeSentToToo(): bool
+    {
+        return preg_match('/^[0-9]{11}$/D', $this->rentalApplicantCpf()) === 1
+            && $this->tipo_locacao !== null;
     }
 
     // Leads cujo envio inicial foi recusado pela LeadLovers devido a um erro HTTP 400 e que ainda não possuem identificação remota.
@@ -300,6 +336,29 @@ class Lead extends Model
             ->whereNull('leadlovers_lead_id')
             ->whereNull('sent_to_leadlovers_at')
             ->where('leadlovers_initial_error_status', 400);
+    }
+
+    public function awaitingLeadLoversOutageRecovery(): bool
+    {
+        return $this->leadlovers_status === 'processing'
+            && ($this->hasLeadLoversCommunicationFailure()
+                || (data_get($this->leadlovers_recovery, 'mode') === 'machine_confirmation'
+                    && in_array(data_get($this->leadlovers_recovery, 'status'), ['scheduled', 'processing'], true)));
+    }
+
+    public function canRetryLeadLoversAfterEdit(): bool
+    {
+        return $this->sent_to_leadlovers_at === null
+            && ($this->awaitingLeadLoversOutageRecovery()
+                || ($this->leadlovers_status === 'failed' && $this->hasLeadLoversCommunicationFailure()));
+    }
+
+    private function hasLeadLoversCommunicationFailure(): bool
+    {
+        $status = $this->leadlovers_initial_error_status ?? data_get($this->leadlovers_response, 'status_code');
+        $code = $this->leadlovers_initial_error_code ?? data_get($this->leadlovers_response, 'error_code');
+
+        return LeadLoversApiException::isCommunicationFailure($status === null ? null : (int) $status, $code);
     }
 
     public function scopeExpiredRejectedRetention(Builder $query): Builder

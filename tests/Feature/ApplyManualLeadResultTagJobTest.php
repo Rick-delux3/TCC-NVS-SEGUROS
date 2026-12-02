@@ -9,10 +9,10 @@ use App\Models\CorretorActivityLog;
 use App\Models\Lead;
 use App\Models\LeadLoversTag;
 use App\Models\LeadLoversTagOperation;
-use App\Services\LeadLoversApiClient;
-use App\Services\LeadLoversResultTagService;
-use App\Services\LeadLoversTagOperationCoordinator;
-use App\Services\RejectedLeadRetentionService;
+use App\Services\LeadLovers\LeadLoversApiClient;
+use App\Services\LeadLovers\LeadLoversResultTagService;
+use App\Services\LeadLovers\LeadLoversTagOperationCoordinator;
+use App\Services\Leads\RejectedLeadRetentionService;
 use App\Support\ManualLeadResultTags;
 use Illuminate\Broadcasting\BroadcastEvent;
 use Illuminate\Http\Client\Request;
@@ -167,6 +167,61 @@ function handleManualLeadTagJob(ApplyManualLeadResultTagJob $job): void
         app(RejectedLeadRetentionService::class),
     );
 }
+
+it('stores the latest manual result locally during an initial outage without dispatching a tag request', function (int $status, string $initialStatus) {
+    Queue::fake();
+    manualLeadTagCatalog();
+    $corretor = manualLeadTagCorretor(['permissions' => ['leads.visualizar', 'leads.editar', 'tags.visualizar', 'tags.gerenciar']]);
+    $lead = manualLeadTagLead([
+        'leadlovers_status' => $initialStatus, 'leadlovers_lead_id' => null,
+        'sent_to_leadlovers_at' => null, 'leadlovers_initial_error_status' => $status,
+    ]);
+    $this->withoutVite()->actingAs($corretor, 'admin')->get(route('Dashboard-Admin'))
+        ->assertOk()->assertSee('data-result-eligible="true"', false);
+    foreach ([ManualLeadResultTags::APPROVED, ManualLeadResultTags::IN_NEGOTIATION] as $result) {
+        $this->actingAs($corretor, 'admin')->patch(route('admin.leads.result-tag.update', $lead), ['result' => $result])
+            ->assertSessionHasNoErrors();
+    }
+    expect($lead->refresh()->tags_originais)->toContain('Em negociação')->not->toContain('Aprovados', 'Ruim')
+        ->and($lead->leadlovers_confirmed_final_tag_key)->toBeNull();
+    $state = app(LeadLoversTagOperationCoordinator::class)->snapshot($lead->id);
+    expect($state->desired_result)->toBe(ManualLeadResultTags::IN_NEGOTIATION)->and($state->version)->toBe(2);
+    Queue::assertNotPushed(ApplyManualLeadResultTagJob::class);
+    Queue::assertPushed(\App\Jobs\RetryLeadLoversOutageJob::class, fn ($job) => $job->delay === null);
+    Http::assertNothingSent();
+
+    config(['services.leadlovers.machine' => 456, 'services.leadlovers.sequence_2' => 654, 'services.leadlovers.step' => 2]);
+    $lead->forceFill(['leadlovers_lead_id' => 501])->save();
+    Http::fake([MANUAL_LEAD_TAG_API_URL.'/leads/501/machines' => Http::response([[
+        'id' => 456, 'name' => 'Test', 'type' => 1, 'level' => 2,
+        'registerDate' => '2026-09-25T12:00:00Z', 'status' => 'active',
+        'sequence' => ['id' => 654, 'name' => 'Test'],
+    ]])]);
+    Queue::pushed(\App\Jobs\RetryLeadLoversOutageJob::class)->first()->withFakeQueueInteractions()->handle(app(LeadLoversApiClient::class));
+    expect($lead->refresh()->leadlovers_status)->toBe('sent');
+    Queue::assertPushed(ApplyManualLeadResultTagJob::class, fn ($job) => $job->result === ManualLeadResultTags::IN_NEGOTIATION && $job->version === 2);
+    Queue::assertPushed(ApplyManualLeadResultTagJob::class, 1);
+    Http::fake([MANUAL_LEAD_TAG_API_URL.'/leads/501/tags' => Http::response([
+        ['id' => 103, 'name' => 'Em negociação', 'linkedAt' => '2026-09-25T12:00:00Z'],
+    ])]);
+    $tagJob = Queue::pushed(ApplyManualLeadResultTagJob::class)->first();
+    handleManualLeadTagJob($tagJob->withFakeQueueInteractions());
+    expect($lead->refresh()->leadlovers_confirmed_final_tag_key)->toBe('em_negociacao');
+})->with([[500, 'failed'], [500, 'processing'], [502, 'processing'], [503, 'processing'], [504, 'processing']]);
+
+it('keeps manual tags blocked for leads with data failures or without an outage', function (string $status, ?int $error) {
+    Queue::fake();
+    manualLeadTagCatalog();
+    $lead = manualLeadTagLead([
+        'leadlovers_status' => $status, 'leadlovers_lead_id' => null,
+        'sent_to_leadlovers_at' => null, 'leadlovers_initial_error_status' => $error,
+    ]);
+    $this->actingAs(manualLeadTagCorretor(), 'admin')
+        ->patch(route('admin.leads.result-tag.update', $lead), ['result' => ManualLeadResultTags::APPROVED])
+        ->assertSessionHasErrors('result');
+    Queue::assertNotPushed(ApplyManualLeadResultTagJob::class);
+    Http::assertNothingSent();
+})->with([['failed', 400], ['processing', null], ['processing', 501], ['processing', 505], ['failed', 401]]);
 
 it('allows an active member with permission to request each commercial result', function (string $result) {
     Queue::fake();
@@ -381,9 +436,9 @@ it('rejects an unknown result before dispatching the job', function () {
 });
 
 it('rejects a controller request when the remote lead id is absent', function () {
-    Queue::fake();
     $corretor = manualLeadTagCorretor();
     $lead = manualLeadTagLead(['leadlovers_lead_id' => null]);
+    Queue::fake();
 
     $this
         ->actingAs($corretor, 'admin')

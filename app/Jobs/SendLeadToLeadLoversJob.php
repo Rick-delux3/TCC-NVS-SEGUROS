@@ -4,9 +4,15 @@ namespace App\Jobs;
 
 use App\Events\DashboardActivityChanged;
 use App\Exceptions\LeadLoversApiException;
+use App\Exceptions\PermanentLeadTagException;
+use App\Models\InsuranceAnalysisBatch;
 use App\Models\Lead;
 use App\Models\LeadLoversTag;
-use App\Services\LeadLoversApiClient;
+use App\Services\Insurance\InsuranceAnalysisAttempt;
+use App\Services\Insurance\InsuranceBatchResult;
+use App\Services\LeadLovers\LeadLoversApiClient;
+use App\Services\LeadLovers\LeadLoversTagOperationCoordinator;
+use App\Services\Leads\LeadCompanyLinkService;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Queue\Middleware\WithoutOverlapping;
@@ -43,14 +49,23 @@ class SendLeadToLeadLoversJob implements ShouldQueue
 
     public int $timeout = 120;
 
+    protected bool $recoveringOutage = false;
+
+    protected bool $afterEdit = false;
+
+    protected bool $confirmingMachine = false;
+
     public function __construct(
         public int $leadId
-    ) {}
+    ) {
+        $this->onQueue('leadlovers');
+    }
 
     public function middleware(): array
     {
         return [
             (new WithoutOverlapping('leadlovers:initial:'.$this->leadId))
+                ->shared()
                 ->releaseAfter($this->confirmationDelay())
                 ->expireAfter($this->timeout + 60),
         ];
@@ -58,6 +73,19 @@ class SendLeadToLeadLoversJob implements ShouldQueue
 
     public function handle(LeadLoversApiClient $leadLovers): void
     {
+        $lead = $this->loadLead();
+        $batch = InsuranceAnalysisBatch::with('analyses')->where('lead_id', $this->leadId)->latest('id')->first();
+        if ($batch && ! InsuranceBatchResult::readyForLeadLovers($lead, $batch)
+            && (int) $lead->leadlovers_lead_id <= 0
+            && ! ($this->recoveringOutage && $lead->canRetryLeadLoversAfterEdit())
+            && ! in_array($this->currentPhase($lead), [self::PHASE_CREATE_STARTED, self::PHASE_RECONCILIATION_PENDING], true)) {
+            if ($lead->leadlovers_status === 'processing') {
+                $this->release($this->confirmationDelay());
+            }
+
+            return;
+        }
+
         if (! config('services.leadlovers.enabled', false)) {
             $this->disableInitialSend();
 
@@ -68,6 +96,31 @@ class SendLeadToLeadLoversJob implements ShouldQueue
             return;
         }
 
+        try {
+            $this->send($leadLovers);
+        } finally {
+            $this->dispatchCurrentAnalysisTag();
+        }
+    }
+
+    private function dispatchCurrentAnalysisTag(): void
+    {
+        if (! config('services.leadlovers.enabled', false) || ! config('features.insurance_analysis.enabled', false)) {
+            return;
+        }
+        $lead = $this->loadLead();
+        $batch = InsuranceAnalysisBatch::with('analyses')->where('lead_id', $lead->id)->latest('id')->first();
+        if (! $batch || (int) $lead->leadlovers_lead_id <= 0 || ! InsuranceBatchResult::readyForLeadLovers($lead, $batch)) {
+            return;
+        }
+        $context = InsuranceAnalysisAttempt::batchContext($batch->id);
+        if ($context) {
+            ApplyFinalAnalysisTagToLeadLoversJob::dispatch($batch->id, $context['attempt_id'], $context['is_reanalysis'])->afterCommit();
+        }
+    }
+
+    private function send(LeadLoversApiClient $leadLovers): void
+    {
         $lead = $this->loadLead();
         $machine = $this->machineConfigurationForLead($lead);
 
@@ -93,7 +146,7 @@ class SendLeadToLeadLoversJob implements ShouldQueue
         if ($remoteLeadId === null) {
             $mainTagId = $this->mainTagIdForLead($lead);
 
-            if ($mainTagId === null) {
+            if ($mainTagId === null && $lead->tipo_solicitante !== 'imobiliaria_cadastrada') {
                 Log::warning('Tag principal nao encontrada para o lead.', [
                     'lead_id' => $lead->id,
                     'tipo_solicitante' => $lead->tipo_solicitante,
@@ -138,7 +191,7 @@ class SendLeadToLeadLoversJob implements ShouldQueue
     private function resolveRemoteLead(
         LeadLoversApiClient $leadLovers,
         Lead $lead,
-        int $mainTagId
+        ?int $mainTagId
     ): ?array {
         $phase = $this->currentPhase($lead);
 
@@ -168,7 +221,7 @@ class SendLeadToLeadLoversJob implements ShouldQueue
             );
         }
 
-        $email = trim((string) $lead->email);
+        $email = trim((string) $lead->leadLoversContact('email'));
 
         if ($email === '' || filter_var($email, FILTER_VALIDATE_EMAIL) === false) {
             $this->failInitialSend(
@@ -193,6 +246,14 @@ class SendLeadToLeadLoversJob implements ShouldQueue
             return null;
         }
 
+        try {
+            $payload = $this->creationPayload($lead, $mainTagId);
+        } catch (PermanentLeadTagException $exception) {
+            $this->failInitialSend($lead->id, 'tag_failed', $this->failureSummary('final_tag', null), $exception->getMessage());
+
+            return null;
+        }
+
         if (! $this->storeProgress(self::PHASE_CREATE_STARTED, [
             'operation' => 'lead_creation',
             'creation_email_encrypted' => $encryptedEmail,
@@ -202,7 +263,7 @@ class SendLeadToLeadLoversJob implements ShouldQueue
 
         try {
             $response = $leadLovers->createLead(
-                $this->creationPayload($lead, $mainTagId)
+                $payload
             );
         } catch (LeadLoversApiException $exception) {
             if ($this->isEmailExists($exception)) {
@@ -332,6 +393,24 @@ class SendLeadToLeadLoversJob implements ShouldQueue
         $match = $this->uniqueExactSearchMatch($result, $email);
 
         if ($match['outcome'] !== 'matched') {
+            $lead = $this->loadLead();
+            if ($this->recoveringOutage
+                && $lead->awaitingLeadLoversOutageRecovery()
+                && $reason === self::RECONCILIATION_AMBIGUOUS_CREATE
+                && ($result['total'] ?? null) === 0
+                && ($result['records'] ?? null) === []
+                && ($result['pagination']['current'] ?? null) === 1
+                && in_array($result['pagination']['pages'] ?? null, [0, 1], true)
+                && ($result['pagination']['next'] ?? null) === null
+                && trim((string) $lead->leadLoversContact('email')) === $email
+            ) {
+                if ($this->storeProgress(self::PHASE_READY_TO_CREATE)) {
+                    return $this->resolveRemoteLead($leadLovers, $this->loadLead(), $this->mainTagIdForLead($lead));
+                }
+
+                return null;
+            }
+
             if (
                 $match['outcome'] === 'missing'
                 && $reason === self::RECONCILIATION_AMBIGUOUS_CREATE
@@ -401,7 +480,8 @@ class SendLeadToLeadLoversJob implements ShouldQueue
                 return;
             }
 
-            if ($mustOnlyConfirm) {
+            if ($mustOnlyConfirm && ! ($this->recoveringOutage
+                && $phase === self::PHASE_MACHINE_STARTED && $machines === [])) {
                 if (! $this->storeProgress(
                     $phase,
                     $this->machineProgress($remoteLeadId, $machine)
@@ -580,6 +660,22 @@ class SendLeadToLeadLoversJob implements ShouldQueue
     ): void {
         $pendingUpdate = $this->completeInitialSend($remoteLeadId, $machine);
 
+        $state = app(LeadLoversTagOperationCoordinator::class)->snapshot($this->leadId);
+        if ($state?->desired_source === 'manual'
+            && $state->phase === LeadLoversTagOperationCoordinator::PHASE_PENDING
+            && $state->desired_corretor_id !== null
+            && $state->desired_request_log_id !== null
+            && is_string($state->desired_result)
+        ) {
+            ApplyManualLeadResultTagJob::dispatch(
+                leadId: $this->leadId,
+                result: $state->desired_result,
+                corretorId: $state->desired_corretor_id,
+                requestLogId: $state->desired_request_log_id,
+                version: $state->version,
+            )->afterCommit();
+        }
+
         if ($pendingUpdate === null) {
             return;
         }
@@ -660,6 +756,23 @@ class SendLeadToLeadLoversJob implements ShouldQueue
                 )
                     ? $lead->leadlovers_update_response['requested_fields']
                     : [];
+            $remoteFields = app(LeadCompanyLinkService::class)->withoutLegacyCompanyUpdate(
+                $lead, (int) $lead->leadlovers_update_version, $requestedFields,
+            );
+
+            if ($requestedFields !== [] && $remoteFields === []) {
+                $lead->forceFill([
+                    'leadlovers_update_status' => 'synced',
+                    'leadlovers_update_error' => null,
+                    'leadlovers_update_response' => [
+                        'operation' => 'company_link_internal',
+                        'requested_fields' => [],
+                        'remote_request_sent' => false,
+                    ],
+                ]);
+            }
+
+            $requestedFields = $remoteFields;
             $previousAction = is_array($lead->leadlovers_response)
                 && is_array($lead->leadlovers_response['action'] ?? null)
                     ? $lead->leadlovers_response['action']
@@ -682,6 +795,7 @@ class SendLeadToLeadLoversJob implements ShouldQueue
             $lead->forceFill([
                 'leadlovers_status' => 'sent',
                 'leadlovers_response' => $summary,
+                'leadlovers_recovery' => $this->closedRecovery($lead, 'completed'),
                 'sent_to_leadlovers_at' => now(),
 
                 'leadlovers_initial_error_status' => null,
@@ -730,13 +844,23 @@ class SendLeadToLeadLoversJob implements ShouldQueue
     /**
      * @return array<string, mixed>
      */
-    private function creationPayload(Lead $lead, int $mainTagId): array
+    private function creationPayload(Lead $lead, ?int $mainTagId): array
     {
+        $tagIds = $mainTagId === null ? [] : [$mainTagId];
+        $manualTagKey = $lead->leadLoversTagOperation()->where('desired_source', 'manual')->value('desired_tag_key');
+        if ($manualTagKey !== null || in_array($lead->analysis_final_status, ['approved', 'rejected'], true)) {
+            $finalTag = LeadLoversTag::query()->where('key', $manualTagKey ?? $lead->analysis_final_tag_key)->where('active', true)->first();
+            if (! $finalTag || (int) $finalTag->leadlovers_tag_id <= 0) {
+                throw new PermanentLeadTagException('A tag do resultado da análise precisa estar configurada e ativa.');
+            }
+            $tagIds[] = (int) $finalTag->leadlovers_tag_id;
+        }
+
         return [
             'staticFields' => [
-                'email' => $this->nullableString($lead->email),
+                'email' => $this->nullableString($lead->leadLoversContact('email')),
                 'name' => $this->nullableString($lead->nome),
-                'phone' => $this->nullableString($lead->tel),
+                'phone' => $this->nullableString($lead->leadLoversContact('tel')),
                 'city' => $this->nullableString($lead->endereco?->cidade_imovel),
                 'state' => $this->nullableString($lead->endereco?->estado),
                 'company' => $this->nullableString(
@@ -745,7 +869,7 @@ class SendLeadToLeadLoversJob implements ShouldQueue
                         ?? $lead->imobiliaria
                 ),
             ],
-            'tags' => [$mainTagId],
+            ...($tagIds === [] ? [] : ['tags' => array_values(array_unique($tagIds))]),
             'dynamicFields' => $this->dynamicFieldsForLead($lead),
         ];
     }
@@ -1026,6 +1150,45 @@ class SendLeadToLeadLoversJob implements ShouldQueue
         array $diagnosticContext = [],
         bool $preservePreviousInitialFailure = false,
     ): void {
+        if ($operation === 'machine_confirmation'
+            && ($exception === null || ($exception->isTransient && ! $exception->isConfigurationError))) {
+            $this->scheduleMachineConfirmation($operation, $exception);
+
+            return;
+        }
+
+        if ($exception && ! $exception->isConfigurationError
+            && LeadLoversApiException::isCommunicationFailure($exception->statusCode, $exception->errorCode)) {
+            DB::transaction(function () use ($exception, $operation): void {
+                $lead = Lead::query()->whereKey($this->leadId)
+                    ->where('leadlovers_status', 'processing')->lockForUpdate()->first();
+
+                if ($lead === null) {
+                    return;
+                }
+
+                $delay = max(600, $exception->retryAfterSeconds ?? 0);
+
+                $lead->forceFill([
+                    'leadlovers_recovery' => $this->scheduledRecovery($lead, $operation, $exception, $delay),
+                    'leadlovers_initial_error_status' => $exception->statusCode,
+                    'leadlovers_initial_error_code' => $exception->errorCode,
+                    'leadlovers_initial_error_operation' => $operation,
+                    'leadlovers_initial_failed_at' => now(),
+                ])->save();
+
+                RetryLeadLoversOutageJob::dispatch($this->leadId)
+                    ->onConnection($this->connection)
+                    ->onQueue($this->queue ?? 'leadlovers')
+                    ->delay(now()->addSeconds($delay))
+                    ->afterCommit();
+
+                $this->notifyDashboard($lead, 'lead.sync.pending');
+            });
+
+            return;
+        }
+
         if ($this->attempts() >= $this->tries) {
             $this->permanentlyFail(
                 $operation,
@@ -1039,6 +1202,17 @@ class SendLeadToLeadLoversJob implements ShouldQueue
 
         $delay = $exception?->retryAfterSeconds
             ?? $this->confirmationDelay();
+
+        DB::transaction(function () use ($operation, $exception, $delay): void {
+            $lead = Lead::query()->whereKey($this->leadId)
+                ->where('leadlovers_status', 'processing')->lockForUpdate()->first();
+
+            if ($lead !== null) {
+                $lead->forceFill([
+                    'leadlovers_recovery' => $this->scheduledRecovery($lead, $operation, $exception, $delay),
+                ])->save();
+            }
+        });
 
         Log::notice('Envio inicial devolvido a fila para conciliacao.',
             array_merge(
@@ -1055,6 +1229,77 @@ class SendLeadToLeadLoversJob implements ShouldQueue
         );
 
         $this->release($delay);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function scheduledRecovery(Lead $lead, string $operation, ?LeadLoversApiException $exception, int $delay): array
+    {
+        $previous = $lead->leadlovers_recovery ?? [];
+
+        return array_merge($previous, [
+            'status' => 'scheduled',
+            'retries_scheduled' => (int) ($previous['retries_scheduled'] ?? 0) + 1,
+            'started_at' => $previous['started_at'] ?? now()->toIso8601String(),
+            'last_attempt_at' => now()->toIso8601String(),
+            'next_retry_at' => now()->addSeconds($delay)->toIso8601String(),
+            'operation' => $operation,
+            'reason' => $exception === null ? 'confirmation_pending' : 'transient_error',
+            'http_status' => $exception?->statusCode,
+            'error_code' => $exception?->errorCode,
+            'finished_at' => null,
+        ]);
+    }
+
+    private function scheduleMachineConfirmation(string $operation, ?LeadLoversApiException $exception): void
+    {
+        DB::transaction(function () use ($operation, $exception): void {
+            $lead = Lead::query()->whereKey($this->leadId)
+                ->where('leadlovers_status', 'processing')->lockForUpdate()->first();
+
+            if ($lead === null || (int) $lead->leadlovers_lead_id <= 0) {
+                return;
+            }
+
+            if ($this->afterEdit && data_get($lead->leadlovers_recovery, 'mode') === 'machine_confirmation'
+                && data_get($lead->leadlovers_recovery, 'status') === 'scheduled') {
+                return;
+            }
+
+            $attempt = (int) data_get($lead->leadlovers_recovery, 'confirmation_retries', 0) + 1;
+            $delay = max(60, $exception?->retryAfterSeconds ?? 0);
+            $recovery = array_merge($this->scheduledRecovery($lead, $operation, $exception, $delay), [
+                'mode' => 'machine_confirmation',
+                'confirmation_retries' => $attempt,
+            ]);
+
+            $lead->forceFill(['leadlovers_recovery' => $recovery])->save();
+
+            ConfirmLeadLoversMachineJob::dispatch($this->leadId)
+                ->onConnection($this->connection)
+                ->onQueue($this->queue ?? 'leadlovers')
+                ->delay(now()->addSeconds($delay))
+                ->afterCommit();
+
+            $this->notifyDashboard($lead, 'lead.sync.pending');
+        });
+    }
+
+    /**
+     * @return array<string, mixed>|null
+     */
+    private function closedRecovery(Lead $lead, string $status): ?array
+    {
+        if ($lead->leadlovers_recovery === null) {
+            return null;
+        }
+
+        return array_merge($lead->leadlovers_recovery, [
+            'status' => $status,
+            'next_retry_at' => null,
+            'finished_at' => now()->toIso8601String(),
+        ]);
     }
 
     private function permanentlyFail(
@@ -1134,16 +1379,72 @@ class SendLeadToLeadLoversJob implements ShouldQueue
 
     private function claimInitialSend(): bool
     {
-        $allowedStatuses = $this->attempts() > 1
-            ? ['pending', 'processing']
-            : ['pending', 'tag_failed', 'sequence_failed', 'disabled'];
+        if ($this->confirmingMachine) {
+            return DB::transaction(function (): bool {
+                $lead = Lead::query()->whereKey($this->leadId)->lockForUpdate()->first();
+                $recovery = $lead?->leadlovers_recovery;
+                $resumingAttempt = ($recovery['status'] ?? null) === 'processing'
+                    && $this->attempts() > 1;
 
-        return Lead::query()
-            ->whereKey($this->leadId)
-            ->whereIn('leadlovers_status', $allowedStatuses)
-            ->update([
-                'leadlovers_status' => 'processing',
-            ]) === 1;
+                if ($lead?->leadlovers_status !== 'processing'
+                    || (int) $lead->leadlovers_lead_id <= 0
+                    || ($recovery['mode'] ?? null) !== 'machine_confirmation'
+                    || (! $resumingAttempt && (($recovery['status'] ?? null) !== 'scheduled'
+                        || empty($recovery['next_retry_at'])
+                        || now()->lt(\Illuminate\Support\Carbon::parse($recovery['next_retry_at']))))) {
+                    return false;
+                }
+
+                $lead->forceFill(['leadlovers_recovery' => array_merge($recovery, [
+                    'status' => 'processing',
+                    'last_attempt_at' => now()->toIso8601String(),
+                    'next_retry_at' => null,
+                ])])->save();
+
+                return true;
+            });
+        }
+
+        if ($this->recoveringOutage) {
+            return DB::transaction(function (): bool {
+                $lead = Lead::query()->whereKey($this->leadId)->lockForUpdate()->first();
+                if (! $lead || ! $lead->canRetryLeadLoversAfterEdit()) {
+                    return false;
+                }
+                if (! $this->afterEdit && ($lead->leadlovers_status !== 'processing'
+                    || data_get($lead->leadlovers_recovery, 'mode') === 'machine_confirmation')) {
+                    return false;
+                }
+
+                if ($lead->leadlovers_status === 'failed') {
+                    $response = $lead->leadlovers_response ?? [];
+                    if ((int) $lead->leadlovers_lead_id <= 0) {
+                        $response['phase'] = self::PHASE_RECONCILIATION_PENDING;
+                        $response['creation_email_encrypted'] ??= Crypt::encryptString((string) $lead->leadLoversContact('email'));
+                    } else {
+                        $response['phase'] = isset($response['action']) ? self::PHASE_MACHINE_PENDING : self::PHASE_MACHINE_STARTED;
+                    }
+                    $lead->forceFill(['leadlovers_status' => 'processing', 'leadlovers_response' => $response])->save();
+                }
+
+                return true;
+            });
+        }
+
+        return DB::transaction(function (): bool {
+            $lead = Lead::query()->whereKey($this->leadId)->lockForUpdate()->first();
+            $allowedStatuses = $this->attempts() > 1
+                ? ['pending', 'processing']
+                : ['pending', 'tag_failed', 'sequence_failed', 'disabled'];
+            if (! $lead || ! in_array($lead->leadlovers_status, $allowedStatuses, true)
+                || $lead->awaitingLeadLoversOutageRecovery()) {
+                return false;
+            }
+
+            $lead->forceFill(['leadlovers_status' => 'processing'])->save();
+
+            return true;
+        });
     }
 
     private function disableInitialSend(): void
@@ -1162,6 +1463,7 @@ class SendLeadToLeadLoversJob implements ShouldQueue
             $wasProcessing = $lead->leadlovers_status === 'processing';
             $attributes = [
                 'leadlovers_status' => $wasProcessing ? 'failed' : 'disabled',
+                'leadlovers_recovery' => $this->closedRecovery($lead, 'disabled'),
             ];
 
             if ($wasProcessing) {
@@ -1290,6 +1592,7 @@ class SendLeadToLeadLoversJob implements ShouldQueue
             $attributes = [
                 'leadlovers_status' => $status,
                 'leadlovers_response' => $response,
+                'leadlovers_recovery' => $this->closedRecovery($lead, 'failed'),
                 'leadlovers_initial_error_status' => $errorStatus,
                 'leadlovers_initial_error_code' => $errorCode,
                 'leadlovers_initial_error_operation' => $operation,
@@ -1336,10 +1639,6 @@ class SendLeadToLeadLoversJob implements ShouldQueue
 
     private function mainTagIdForLead(Lead $lead): ?int
     {
-        if ($lead->tipo_solicitante === 'imobiliaria_cadastrada') {
-            return $this->companyTagId($lead);
-        }
-
         $tagKey = match ($lead->tipo_solicitante) {
             'locatario' => 'locatario',
             'imobiliaria_nao_cadastrada' => 'imobiliaria_morna',
@@ -1354,28 +1653,6 @@ class SendLeadToLeadLoversJob implements ShouldQueue
         return $this->positiveInteger(
             LeadLoversTag::query()
                 ->where('key', $tagKey)
-                ->where('active', true)
-                ->value('leadlovers_tag_id')
-        );
-    }
-
-    private function companyTagId(Lead $lead): ?int
-    {
-        if (! $lead->company) {
-            return null;
-        }
-
-        $companyTagId = $this->positiveInteger(
-            $lead->company->leadlovers_tag_id
-        );
-
-        if ($companyTagId !== null) {
-            return $companyTagId;
-        }
-
-        return $this->positiveInteger(
-            LeadLoversTag::query()
-                ->where('title', $lead->company->name)
                 ->where('active', true)
                 ->value('leadlovers_tag_id')
         );

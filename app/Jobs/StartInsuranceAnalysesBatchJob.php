@@ -2,6 +2,7 @@
 
 namespace App\Jobs;
 
+use App\Events\DashboardActivityChanged;
 use App\Models\InsuranceAnalysis;
 use App\Models\InsuranceAnalysisBatch;
 use App\Models\Lead;
@@ -22,16 +23,18 @@ class StartInsuranceAnalysesBatchJob implements ShouldQueue
 {
     use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
 
-    public int $tries = 2;
+    public int $tries = 3;
+
+    public array $backoff = [30, 120, 300];
 
     public int $timeout = 120;
 
-    private const PRODUCT_KEY = 'fianca_locaticia_residencial';
-
+    /** Somente a análise inicial: a reanálise é por companhia (LeadReanalysisService). */
     public function __construct(
         public int $leadId,
-        public bool $isReanalysis = false
-    ) {}
+    ) {
+        $this->onQueue('insurance-analyses');
+    }
 
     public function handle(InsuranceProviderResolver $resolver): void
     {
@@ -39,12 +42,6 @@ class StartInsuranceAnalysesBatchJob implements ShouldQueue
             logger()->notice('Job de análise ignorado porque o módulo está desativado.', ['job' => static::class]);
 
             return;
-        }
-
-        if ($this->isReanalysis) {
-            throw new \LogicException(
-                'Reanálises devem ser iniciadas pelo LeadReanalysisService.'
-            );
         }
 
         $lead = Lead::with([
@@ -79,7 +76,6 @@ class StartInsuranceAnalysesBatchJob implements ShouldQueue
         if (empty($providers)) {
             Log::warning('Nenhum provider disponível para iniciar análises.', [
                 'lead_id' => $lead->id,
-                'is_reanalysis' => $this->isReanalysis,
             ]);
 
             return;
@@ -98,7 +94,7 @@ class StartInsuranceAnalysesBatchJob implements ShouldQueue
         $chargesAmount = $this->chargesAmount($lead);
         $totalMonthlyAmount = $rentAmount + $chargesAmount;
 
-        $batchData = DB::transaction(function () use (
+        DB::transaction(function () use (
             $lead,
             $providers,
             $attemptId,
@@ -119,6 +115,10 @@ class StartInsuranceAnalysesBatchJob implements ShouldQueue
                 ->lockForUpdate()
                 ->latest('id')
                 ->first();
+
+            if ($batchModel) {
+                return null;
+            }
 
             if (! $batchModel) {
                 $batchModel = InsuranceAnalysisBatch::create([
@@ -143,6 +143,8 @@ class StartInsuranceAnalysesBatchJob implements ShouldQueue
 
             $analysisIds = [];
 
+            DashboardActivityChanged::dispatch('lead', $lead->id, $lead->company_id, 'lead.analysis.started');
+
             foreach ($providers as $provider) {
                 /*
                 |--------------------------------------------------------------------------
@@ -155,7 +157,7 @@ class StartInsuranceAnalysesBatchJob implements ShouldQueue
                     ->where('insurance_analysis_batch_id', $batchModel->id)
                     ->where('lead_id', $lead->id)
                     ->where('provider', $provider)
-                    ->where('product', self::PRODUCT_KEY)
+                    ->where('product', $lead->rentalGuaranteeProduct())
                     ->first();
 
                 if (! $analysis) {
@@ -165,7 +167,7 @@ class StartInsuranceAnalysesBatchJob implements ShouldQueue
                         'company_id' => $lead->company_id,
 
                         'provider' => $provider,
-                        'product' => self::PRODUCT_KEY,
+                        'product' => $lead->rentalGuaranteeProduct(),
 
                         'status' => 'pending',
 
@@ -182,7 +184,7 @@ class StartInsuranceAnalysesBatchJob implements ShouldQueue
                         'total_monthly_amount' => $totalMonthlyAmount,
 
                         'payment_type' => config('services.pottencial.default_payment_type', 'Boleto'),
-                        'installments' => (int) config('services.pottencial.default_installments', 12),
+                        'installments' => (int) config('services.pottencial.default_installments', 30),
                     ]);
 
                     $analysis->events()->create([
@@ -199,85 +201,19 @@ class StartInsuranceAnalysesBatchJob implements ShouldQueue
                         ),
                     ]);
                 } else {
-                    if ($this->isReanalysis) {
-                        $analysis->events()->create([
-                            'event_type' => 'previous_analysis_snapshot',
-                            'status' => $analysis->status,
-                            'message' => "Snapshot da análise anterior para provider {$provider}.",
-                            'payload' => [
-                                'attempt_id' => $attemptId,
-                                'is_reanalysis' => true,
-                                'snapshot_type' => 'before_reanalysis',
-
-                                'analysis_id' => $analysis->id,
-                                'batch_id' => $analysis->insurance_analysis_batch_id,
-                                'lead_id' => $analysis->lead_id,
-                                'company_id' => $analysis->company_id,
-
-                                'provider' => $analysis->provider,
-                                'product' => $analysis->product,
-
-                                'previous_status' => $analysis->status,
-                                'previous_result' => $analysis->result,
-
-                                /*
-                                |--------------------------------------------------------------------------
-                                | Valores enviados na análise anterior
-                                |--------------------------------------------------------------------------
-                                */
-                                'rent_amount' => (float) $analysis->rent_amount,
-                                'charges_amount' => (float) $analysis->charges_amount,
-                                'total_monthly_amount' => (float) $analysis->total_monthly_amount,
-
-                                'plan_key' => $analysis->plan_key,
-                                'multiple' => $analysis->multiple,
-                                'lease_start_date' => optional($analysis->lease_start_date)->toDateString(),
-                                'lease_end_date' => optional($analysis->lease_end_date)->toDateString(),
-
-                                'captured_at' => now()->toDateTimeString(),
-                            ],
-
-                            /*
-                            |--------------------------------------------------------------------------
-                            | Valores retornados pela companhia na análise anterior
-                            |--------------------------------------------------------------------------
-                            | Aqui deixamos os campos normalizados para a view conseguir exibir
-                            | sem depender do JSON bruto da API.
-                            */
-                            'response' => [
-                                'provider' => $analysis->provider,
-                                'provider_status' => $analysis->provider_status,
-                                'quote_id' => $analysis->quote_id,
-                                'quote_number' => $analysis->quote_number,
-                                'product_key' => $analysis->product_key,
-
-                                'premium_amount' => $analysis->premium_amount,
-                                'commercial_premium' => $analysis->commercial_premium,
-                                'gross_premium' => $analysis->gross_premium,
-                                'iof' => $analysis->iof,
-                                'insured_amount' => $analysis->insured_amount,
-
-                                'available_plans' => $analysis->available_plans,
-                                'available_assistances' => $analysis->available_assistances,
-                            ],
-                        ]);
-                    }
-
                     /*
                     |--------------------------------------------------------------------------
                     | Evento de solicitação da nova rodada
                     |--------------------------------------------------------------------------
-                    | Esse evento marca que uma reanálise foi solicitada.
+                    | Esse evento marca uma nova execução da análise inicial.
                     */
                     $analysis->events()->create([
-                        'event_type' => $this->isReanalysis ? 'reanalysis_requested' : 'analysis_restarted',
+                        'event_type' => 'analysis_restarted',
                         'status' => 'pending',
-                        'message' => $this->isReanalysis
-                            ? "Reanálise solicitada para provider {$provider}."
-                            : "Nova execução de análise solicitada para provider {$provider}.",
+                        'message' => "Nova execução de análise solicitada para provider {$provider}.",
                         'payload' => [
                             'attempt_id' => $attemptId,
-                            'is_reanalysis' => $this->isReanalysis,
+                            'is_reanalysis' => false,
                             'requested_at' => now()->toDateTimeString(),
                         ],
                     ]);
@@ -316,18 +252,16 @@ class StartInsuranceAnalysesBatchJob implements ShouldQueue
                         'charges_amount' => $chargesAmount,
                         'total_monthly_amount' => $totalMonthlyAmount,
                         'payment_type' => config('services.pottencial.default_payment_type', 'Boleto'),
-                        'installments' => (int) config('services.pottencial.default_installments', 12),
+                        'installments' => (int) config('services.pottencial.default_installments', 30),
                         'requested_at' => null,
                         'finished_at' => null,
                     ])->save();
                 }
 
                 $analysis->events()->create([
-                    'event_type' => $this->isReanalysis ? 'reanalysis_started' : 'analysis_started',
+                    'event_type' => 'analysis_started',
                     'status' => 'pending',
-                    'message' => $this->isReanalysis
-                        ? "Reanálise iniciada para provider {$provider}."
-                        : "Análise iniciada para provider {$provider}.",
+                    'message' => "Análise iniciada para provider {$provider}.",
                     'payload' => $this->attemptPayload(
                         attemptId: $attemptId,
                         lead: $lead,
@@ -338,51 +272,57 @@ class StartInsuranceAnalysesBatchJob implements ShouldQueue
                     ),
                 ]);
 
+                app(\App\Services\Insurance\InsuranceQuoteCoordinator::class)->prepare($analysis, $attemptId, false);
                 $analysisIds[] = $analysis->id;
             }
 
-            return [
-                'batch_model_id' => $batchModel->id,
-                'attempt_id' => $attemptId,
-                'analysis_ids' => $analysisIds,
-            ];
-        });
+            $connection = config('queue.default');
+            $database = DB::connection()->getName();
+            if (config("queue.connections.{$connection}.driver") !== 'database'
+                || (config("queue.connections.{$connection}.connection") ?: $database) !== $database
+                || (config('queue.batching.database') ?: $database) !== $database) {
+                throw new \LogicException('Os pacotes de análise exigem a fila database na mesma conexão de banco da aplicação.');
+            }
 
-        $jobs = collect($batchData['analysis_ids'])
-            ->map(fn (int $analysisId) => new RunProviderAnalysisJob(
-                analysisId: $analysisId,
-                attemptId: $batchData['attempt_id'],
-                isReanalysis: $this->isReanalysis
-            ))->all();
-
-        $isReanalysis = $this->isReanalysis;
-        $batchModelId = (int) $batchData['batch_model_id'];
-        $attemptId = (string) $batchData['attempt_id'];
-        $leadId = (int) $lead->id;
-
-        Bus::batch($jobs)
-            ->name(
-                $isReanalysis
-                    ? "Reanálise do lead {$leadId}"
-                    : "Análises do lead {$leadId}"
-            )
-            ->allowFailures()
-            ->catch(static function (Batch $batch, Throwable $e) use ($batchModelId, $attemptId) {
-                Log::warning('Erro em algum job do lote de análises', [
-                    'batch_model_id' => $batchModelId,
-                    'attempt_id' => $attemptId,
-                    'laravel_batch_id' => $batch->id,
-                    'message' => $e->getMessage(),
-                ]);
-            })
-            ->finally(static function (Batch $batch) use ($batchModelId, $attemptId, $isReanalysis) {
-                CompleteInsuranceAnalysesBatchJob::dispatch(
-                    batchId: $batchModelId,
+            $jobs = collect($analysisIds)
+                ->map(fn (int $analysisId) => (new RunProviderAnalysisJob(
+                    analysisId: $analysisId,
                     attemptId: $attemptId,
-                    isReanalysis: $isReanalysis,
-                );
-            })
-            ->dispatch();
+                    isReanalysis: false
+                ))->beforeCommit())->all();
+            $batchModelId = (int) $batchModel->id;
+            $leadId = (int) $lead->id;
+
+            Bus::batch($jobs)
+                ->onConnection($connection)
+                ->onQueue('insurance-analyses')
+                ->name("Análises do lead {$leadId}")
+                ->allowFailures()
+                ->catch(static function (Batch $batch, Throwable $e) use ($batchModelId, $attemptId) {
+                    Log::warning('Erro em algum job do lote de análises', [
+                        'batch_model_id' => $batchModelId,
+                        'attempt_id' => $attemptId,
+                        'laravel_batch_id' => $batch->id,
+                        'message' => $e->getMessage(),
+                    ]);
+                })
+                ->finally(static function (Batch $batch) use ($batchModelId, $attemptId) {
+                    CompleteInsuranceAnalysesBatchJob::dispatch(
+                        batchId: $batchModelId,
+                        attemptId: $attemptId,
+                        isReanalysis: false,
+                    );
+                })
+                ->dispatch();
+        });
+    }
+
+    public function failed(?Throwable $exception): void
+    {
+        Log::error('Não foi possível despachar o pacote inicial de análises.', [
+            'lead_id' => $this->leadId,
+            'exception' => $exception ? $exception::class : null,
+        ]);
     }
 
     private function attemptPayload(
@@ -395,7 +335,7 @@ class StartInsuranceAnalysesBatchJob implements ShouldQueue
     ): array {
         return [
             'attempt_id' => $attemptId,
-            'is_reanalysis' => $this->isReanalysis,
+            'is_reanalysis' => false,
             'provider' => $provider,
 
             'lead_id' => $lead->id,

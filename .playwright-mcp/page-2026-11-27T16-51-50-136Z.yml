@@ -1,0 +1,70 @@
+- main [ref=f2e2]:
+  - generic [ref=f2e4]:
+    - complementary [ref=f2e5]:
+      - generic [ref=f2e7]:
+        - generic [ref=f2e8]: Cadastro de empresa
+        - heading "Crie o acesso da sua empresa" [level=2] [ref=f2e9]
+        - paragraph [ref=f2e10]: Cadastre sua empresa para gerenciar seus beneficiários, organizar contatos e acompanhar o relacionamento pelo CRM.
+        - generic [ref=f2e11]:
+          - generic [ref=f2e12]: Cadastro da empresa
+          - generic [ref=f2e13]: Painel para acompanhamento de beneficiários
+          - generic [ref=f2e14]: Integração com a operação da concessionária
+        - paragraph [ref=f2e15]: © 2026 NVS. Ambiente seguro e monitorado.
+    - generic [ref=f2e16]:
+      - generic [ref=f2e17]:
+        - generic [ref=f2e18]: Novo acesso
+        - heading "Cadastro da empresa" [level=1] [ref=f2e19]
+        - paragraph [ref=f2e20]: Preencha os dados abaixo para liberar o acesso ao painel.
+      - generic [ref=f2e21]:
+        - generic [ref=f2e22]:
+          - generic [aria-hidden] [ref=f2e23]:
+            - generic [ref=f2e24]: Não preencha este campo
+            - textbox [ref=f2e25]
+          - generic [ref=f2e26]:
+            - generic [ref=f2e27]: Nome da empresa
+            - textbox "Nome da empresa" [ref=f2e29]:
+              - /placeholder: Digite o nome da empresa
+          - generic [ref=f2e30]:
+            - generic [ref=f2e31]:
+              - generic [ref=f2e32]: CNPJ da empresa
+              - textbox "CNPJ da empresa" [ref=f2e34]:
+                - /placeholder: 00.000.000/0000-00
+            - generic [ref=f2e35]:
+              - generic [ref=f2e36]: Telefone
+              - textbox "Telefone" [ref=f2e38]:
+                - /placeholder: (00) 00000-0000
+          - generic [ref=f2e39]:
+            - generic [ref=f2e40]: E-mail de acesso
+            - textbox "E-mail de acesso" [ref=f2e42]:
+              - /placeholder: contato@imobiliaria.com.br
+          - generic [ref=f2e43]:
+            - generic [ref=f2e44]:
+              - generic [ref=f2e45]: CEP
+              - textbox "CEP" [ref=f2e47]:
+                - /placeholder: 00000-000
+            - generic [ref=f2e48]:
+              - generic [ref=f2e49]: Cidade
+              - textbox "Cidade" [ref=f2e51]:
+                - /placeholder: Preenchida pelo CEP
+            - generic [ref=f2e52]:
+              - generic [ref=f2e53]: UF
+              - textbox "Estado (UF)" [ref=f2e55]:
+                - /placeholder: UF
+          - generic [ref=f2e56]:
+            - generic [ref=f2e57]:
+              - generic [ref=f2e58]: Senha
+              - generic [ref=f2e59]:
+                - textbox "Senha" [ref=f2e60]:
+                  - /placeholder: Crie uma senha segura
+                - button "Mostrar senha" [ref=f2e61] [cursor=pointer]
+            - generic [ref=f2e65]:
+              - generic [ref=f2e66]: Confirmar senha
+              - generic [ref=f2e67]:
+                - textbox "Confirmar senha" [ref=f2e68]:
+                  - /placeholder: Repita a senha
+                - button "Mostrar confirmação de senha" [ref=f2e69] [cursor=pointer]
+          - generic [ref=f2e73]: Use de 8 a 72 caracteres, com letras e números.
+        - generic [ref=f2e74]:
+          - button "Cadastrar empresa" [ref=f2e75] [cursor=pointer]
+          - link "Entrar" [ref=f2e76] [cursor=pointer]:
+            - /url: http://127.0.0.1:8000/empresa/login

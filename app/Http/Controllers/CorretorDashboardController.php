@@ -6,7 +6,7 @@ use App\Http\Requests\FilterCorretorDashboardRequest;
 use App\Models\CorretorActivityLog;
 use App\Models\Imobiliaria;
 use App\Models\Lead;
-use App\Services\CorretorDashboardLeadQuery;
+use App\Services\Dashboard\CorretorDashboardLeadQuery;
 use App\Support\LeadLoversInitialFailureCatalog;
 use App\Support\ManualLeadResultTags;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -46,7 +46,7 @@ class CorretorDashboardController extends Controller
         $tipoSolicitantesOptions = CorretorDashboardLeadQuery::requesterOptions();
         $resultadoOptions = collect(ManualLeadResultTags::all());
         $leadResultFilterOptions = $resultadoOptions->map(fn (array $definition): string => $definition['label'])->all()
-            + [CorretorDashboardLeadQuery::WITHOUT_RESULT => 'Sem resultado'];
+            + [CorretorDashboardLeadQuery::WITHOUT_RESULT => 'Sem resultado e sem edição'];
         $leadLoversSyncOptions = $this->leadLoversFailureCatalog->dashboardSyncOptions();
 
         $leadsQuery = $canViewLeads
@@ -62,6 +62,7 @@ class CorretorDashboardController extends Controller
         $leads = $canViewLeads
             ? $this->dashboardLeadQuery->approvedFirst($leadsQuery)
                 ->with([
+                    'latestInsuranceAnalysisBatch',
                     'endereco',
                     'despesas',
                     'conjuge',
@@ -192,15 +193,7 @@ class CorretorDashboardController extends Controller
             : collect();
 
         $simulationCompanies = $canAcessSimulationForms
-            ? Imobiliaria::query()->where('lead_form_active', true)
-                ->orderBy('name')
-                ->get([
-                    'id',
-                    'name',
-                    'city',
-                    'state',
-                    'lead_form_active',
-                ]) : collect();
+            ? Imobiliaria::simulationOptions() : collect();
 
         return view('corretor.dashboard-admin', compact(
             'corretor',

@@ -7,7 +7,7 @@ use App\Models\CorretorActivityLog;
 use App\Models\Imobiliaria;
 use App\Models\Lead;
 use App\Models\User;
-use App\Services\LeadLoversInitialFailureRecoveryService;
+use App\Services\LeadLovers\LeadLoversInitialFailureRecoveryService;
 use App\Support\LeadLoversInitialFailureCatalog;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Routing\Route;
@@ -34,6 +34,92 @@ beforeEach(function () {
         'services.leadlovers.token' => 'llifr-secret-token',
     ]);
 });
+
+it('presents confirmation recovery as a scheduled warning', function (string $mode, string $profile) {
+    $this->freezeTime();
+    config(['branding.active' => $profile]);
+    $lead = llifrLead(['leadlovers_status' => 'processing', 'leadlovers_lead_id' => 501]);
+    $lead->forceFill(['leadlovers_recovery' => [
+        'mode' => 'machine_confirmation',
+        'status' => 'scheduled',
+        'next_retry_at' => now()->addMinute()->toIso8601String(),
+    ]])->save();
+
+    $description = llifrDescribe($lead);
+    expect($description['failed'])->toBeFalse()
+        ->and($description['correctable'])->toBeFalse()
+        ->and($description['recovery']['label'])->toBe('Confirmação agendada')
+        ->and($description['message'])->toContain('Próxima tentativa prevista', 'sem repetir o cadastro');
+
+    $view = $this->view('partials.leadlovers-sync-status', [
+        'lead' => $lead->fresh(),
+        'leadLoversFailureMessageMode' => $mode,
+    ]);
+    $view->assertSee('Confirmação agendada')->assertSee('Próxima tentativa prevista')
+        ->assertDontSee('Falha na integração')->assertDontSee('alert-danger');
+    if ($mode === 'full') {
+        $view->assertSee('role="status"', false)->assertSee('alert-warning');
+    }
+})->with(['compact', 'full'])->with(['tcc', 'client']);
+
+it('distinguishes confirmation failures from actual configuration errors', function (?int $status, ?string $code, string $operation, string $fragment, string $profile) {
+    config(['branding.active' => $profile]);
+    $lead = llifrLead([
+        'leadlovers_lead_id' => 501,
+        'leadlovers_initial_error_status' => $status,
+        'leadlovers_initial_error_code' => $code,
+        'leadlovers_initial_error_operation' => $operation,
+        'leadlovers_response' => [],
+    ]);
+    $description = llifrDescribe($lead);
+    expect($description['message'])->toContain($fragment)
+        ->not->toContain('realizará novas tentativas automaticamente')
+        ->and($description['correctable'])->toBeFalse()
+        ->and($description['recovery'])->toBeNull();
+})->with([
+    [null, null, 'machine_confirmation', 'não foi confirmada a tempo'],
+    [401, 'UNAUTHORIZED', 'machine_confirmation', 'credenciais'],
+    [403, 'FORBIDDEN', 'machine_confirmation', 'permissões'],
+    [429, 'TOO_MANY_REQUESTS', 'machine_confirmation', 'ciclo de tentativas foi encerrado'],
+    [503, 'SERVICE_UNAVAILABLE', 'machine_confirmation', 'indisponibilidade interna'],
+    [400, 'INVALID_MACHINE', 'machine_request', 'recusou a operação de associação'],
+    [null, null, 'machine_configuration', 'não está configurada corretamente'],
+])->with(['tcc', 'client']);
+
+it('updates the client presentation when scheduled recovery closes', function () {
+    config(['branding.active' => 'client']);
+    $lead = llifrLead(['leadlovers_status' => 'processing']);
+    $lead->forceFill(['leadlovers_recovery' => [
+        'mode' => 'machine_confirmation',
+        'status' => 'scheduled',
+        'next_retry_at' => now()->addMinute()->toIso8601String(),
+    ]])->save();
+    expect(llifrDescribe($lead)['recovery']['label'])->toBe('Confirmação agendada');
+    $this->view('partials.leadlovers-sync-status', ['lead' => $lead->fresh()])
+        ->assertSee('Confirmação agendada')->assertDontSee('Falha na integração');
+    $lead->forceFill([
+        'leadlovers_status' => 'failed',
+        'leadlovers_initial_error_operation' => 'machine_confirmation',
+        'leadlovers_initial_error_status' => null,
+        'leadlovers_initial_error_code' => null,
+        'leadlovers_response' => [],
+    ])->save();
+    expect(llifrDescribe($lead)['message'])->toContain('não foi confirmada a tempo');
+});
+
+it('does not advertise an automatic retry for closed disabled or malformed recovery', function (string $status, string $date, bool $enabled) {
+    config(['branding.active' => 'tcc', 'services.leadlovers.enabled' => $enabled]);
+    $lead = llifrLead(['leadlovers_status' => 'processing']);
+    $lead->forceFill(['leadlovers_recovery' => [
+        'status' => $status,
+        'next_retry_at' => $date,
+    ]])->save();
+    expect(llifrDescribe($lead)['recovery'])->toBeNull();
+})->with([
+    ['failed', '2030-01-01T12:00:00Z', true],
+    ['scheduled', '2030-01-01T12:00:00Z', false],
+    ['scheduled', '<script>private payload</script>', true],
+]);
 
 function llifrCompany(array $overrides = []): Imobiliaria
 {
@@ -420,7 +506,8 @@ it('normalizes and accepts PHONE_EXISTS corrections with ten or eleven digits', 
     ])->assertRedirect('/Dashboard/Admin')
         ->assertSessionHasNoErrors();
 
-    expect($lead->refresh()->tel)->toBe($expected);
+    expect($lead->refresh()->tel)->toBe('11911112222')
+        ->and($lead->leadLoversContact('tel'))->toBe($expected);
     Queue::assertPushedOn(
         'leadlovers',
         SendLeadToLeadLoversJob::class,
@@ -476,7 +563,7 @@ it('drops malicious fields from a phone correction request', function () {
     ])->assertSessionHasNoErrors();
 
     expect($lead->refresh())
-        ->tel->toBe('11977776666')
+        ->tel->not->toBe('11977776666')
         ->nome->toBe('Nome preservado LLIFR')
         ->email->toBe('llifr-preserved@example.test')
         ->cpf->toBe('12345678900')
@@ -485,6 +572,57 @@ it('drops malicious fields from a phone correction request', function () {
         ->leadlovers_status->toBe('pending')
         ->observacoes->toBeNull();
 });
+
+it('retries only LeadLovers with encrypted contact overrides and the approved tag', function (bool $companyRequest) {
+    \Illuminate\Support\Facades\Event::fake([\App\Events\DashboardActivityChanged::class]);
+    config([
+        'services.leadlovers.api_url' => 'https://correction.example.test',
+        'services.leadlovers.machine' => 456,
+        'services.leadlovers.sequence_2' => 654,
+        'services.leadlovers.step' => 2,
+    ]);
+    foreach (['locatario' => 123, 'aprovados' => 124] as $key => $id) {
+        \App\Models\LeadLoversTag::query()->create(['key' => $key, 'title' => $key, 'leadlovers_tag_id' => $id, 'active' => true]);
+    }
+    $company = llifrCompany();
+    $lead = llifrLead(['company_id' => $company->id, 'tel' => '11911112222']);
+    $batch = \App\Models\InsuranceAnalysisBatch::query()->create([
+        'lead_id' => $lead->id, 'total_providers' => 1, 'status' => 'completed', 'finished_at' => now(),
+    ]);
+    $batch->analyses()->create(['lead_id' => $lead->id, 'provider' => 'too', 'product' => 'fianca_locaticia_residencial', 'status' => 'approved']);
+    $lead->forceFill(['analysis_final_status' => 'approved', 'analysis_final_tag_key' => 'aprovados', 'last_analysis_batch_id' => $batch->id])->save();
+    if ($companyRequest) {
+        $response = $this->actingAs(llifrCompanyUser($company))->withSession(['company_id' => $company->id, '2fa_passed' => true])
+            ->post(route('dashboard.leads.leadlovers.correct', $lead), ['tel' => '11977776666']);
+    } else {
+        $response = llifrAdminPost($this, llifrCorretor(), $lead, ['tel' => '11977776666']);
+    }
+    $response->assertSessionHasNoErrors();
+    Queue::assertPushed(SendLeadToLeadLoversJob::class, 1);
+    Queue::assertCount(1);
+    expect($lead->refresh()->tel)->toBe('11911112222')
+        ->and($lead->analysis_final_status)->toBe('approved')
+        ->and($lead->data_edited_at)->toBeNull()
+        ->and($lead->getRawOriginal('leadlovers_contact_overrides'))->not->toContain('11977776666')
+        ->and($lead->toArray())->not->toHaveKey('leadlovers_contact_overrides');
+    Http::swap(new \Illuminate\Http\Client\Factory);
+    Http::preventStrayRequests();
+    Http::fake(['https://correction.example.test/leads/' => Http::response([
+        'success' => false, 'error' => ['code' => 'PHONE_EXISTS', 'reason' => 'Phone already exists.'],
+    ], 400)]);
+    $job = (new SendLeadToLeadLoversJob($lead->id))->withFakeQueueInteractions();
+    $job->handle(app(\App\Services\LeadLovers\LeadLoversApiClient::class));
+    Http::assertSent(fn ($request): bool => $request->url() === 'https://correction.example.test/leads/'
+        && $request['staticFields']['phone'] === '11977776666' && $request['tags'] === [123, 124]);
+    Http::assertSentCount(1);
+    $job->assertFailed();
+    expect($lead->refresh()->tel)->toBe('11911112222')->and($lead->analysis_final_status)->toBe('approved');
+    expect($batch->analyses()->count())->toBe(1);
+    \Illuminate\Support\Facades\Event::assertDispatched(\App\Events\DashboardActivityChanged::class,
+        fn ($event): bool => $event->resourceId === $lead->id && $event->companyId === $company->id && $event->change === 'lead.sync.retrying');
+    \Illuminate\Support\Facades\Event::assertDispatched(\App\Events\DashboardActivityChanged::class,
+        fn ($event): bool => $event->resourceId === $lead->id && $event->companyId === $company->id && $event->change === 'lead.sync.failed');
+})->with([false, true]);
 
 it('normalizes and accepts only a valid different email for EMAIL_EXISTS', function () {
     $admin = llifrCorretor();
@@ -501,9 +639,10 @@ it('normalizes and accepts only a valid different email for EMAIL_EXISTS', funct
         ->assertSessionHasNoErrors();
 
     expect($lead->refresh())
-        ->email->toBe('llifr.new.address@example.com')
+        ->email->toBe('llifr-old-email@example.test')
         ->tel->not->toBe('11900000000')
         ->nome->not->toBe('Nao deve mudar');
+    expect($lead->leadLoversContact('email'))->toBe('llifr.new.address@example.com');
     Queue::assertPushed(SendLeadToLeadLoversJob::class, 1);
 });
 
@@ -574,7 +713,8 @@ it('allows the same unlinked email in a different project identity', function ()
     ])->assertSessionHasNoErrors();
 
     expect($lead->refresh()->email)
-        ->toBe('llifr-shared-other-origin@example.test');
+        ->toBe('llifr-current-other-origin@example.test')
+        ->and($lead->leadLoversContact('email'))->toBe('llifr-shared-other-origin@example.test');
     Queue::assertPushed(SendLeadToLeadLoversJob::class, 1);
 });
 
@@ -672,7 +812,10 @@ it('corrects only the mapped field and resets incompatible sync state', function
     $lead->refresh();
 
     expect($result['lead_id'])->toBe($lead->id)
-        ->and($lead->{$changedField})->toBe($expectedValue)
+        ->and($lead->data_edited_at)->toBeNull()
+        ->and($lead->leadLoversContact($changedField))->toBe($expectedValue)
+        ->and($lead->email)->toBe('llifr-service-old@example.test')
+        ->and($lead->tel)->toBe('11911112222')
         ->and($lead->nome)->not->toBe('Tentativa indevida')
         ->and($lead->status)->not->toBe('recusado')
         ->and($lead->leadlovers_status)->toBe('pending')
@@ -739,7 +882,7 @@ it('keeps correction idempotent across rapid duplicate requests', function () {
         'LLIFR second click',
     ))->toThrow(DomainException::class);
 
-    expect($lead->refresh()->tel)->toBe('11933334444');
+    expect($lead->refresh()->leadLoversContact('tel'))->toBe('11933334444');
     Queue::assertPushed(SendLeadToLeadLoversJob::class, 1);
 });
 

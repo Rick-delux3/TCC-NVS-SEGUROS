@@ -3,6 +3,7 @@
 use App\Http\Controllers\Admin\ImobiliariaController;
 use App\Http\Controllers\Admin\LeadCompanyController;
 use App\Http\Controllers\AdminLeadTagController;
+use App\Http\Controllers\AdminPortalAccessController;
 use App\Http\Controllers\Auth\CompanyNewPasswordController;
 use App\Http\Controllers\Auth\CompanyPasswordResetLinkController;
 use App\Http\Controllers\CepController;
@@ -15,20 +16,29 @@ use App\Http\Controllers\DashboardLeadController;
 use App\Http\Controllers\ImobiliariaAuthController;
 use App\Http\Controllers\ImobiliariaRegistrationController;
 use App\Http\Controllers\InsuranceAnalysisController;
+use App\Http\Controllers\LeadNotificationController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\PublicHomeController;
 use App\Http\Controllers\SimulationController;
 use App\Http\Controllers\TwoFactorController;
 use App\Http\Middleware\EnsureCeoRegistrationIsAuthorized;
+use App\Http\Middleware\RedirectAuthenticatedCompany;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/', PublicHomeController::class)->name('index');
+
+Route::get('/acesso/administrador', AdminPortalAccessController::class)
+    ->middleware(['auth.unframed', 'throttle:tcc-auth-pages'])
+    ->name('tcc.admin.access');
+
+Route::get('/simulacao/atividades', \App\Http\Controllers\CommercialActivityController::class)
+    ->middleware('throttle:60,1')->name('simulation.activities');
 
 Route::get('/dashboard', fn () => redirect()->route('company.dashboard'))
     ->middleware(['auth', '2fa'])
     ->name('dashboard');
 
-Route::get('/analise', fn () => redirect()->route('company.dashboard'))
+Route::get('/analise', [InsuranceAnalysisController::class, 'index'])
     ->middleware(['auth', '2fa'])
     ->name('analise');
 
@@ -39,6 +49,9 @@ Route::prefix('/Dashboard')->group(function () {
         Route::get('/User', [DashboardController::class, 'index'])
             ->name('company.dashboard');
 
+        Route::post('/notificacoes/leads/ler', LeadNotificationController::class)
+            ->name('dashboard.lead-notifications.read');
+
         Route::put('/leads/{lead}', [DashboardLeadController::class, 'update'])
             ->name('dashboard.leads.update');
 
@@ -46,14 +59,23 @@ Route::prefix('/Dashboard')->group(function () {
             ->middleware('throttle:5,1')
             ->name('dashboard.leads.leadlovers.correct');
 
-        Route::post('/leads/{lead}/reanalisar', [DashboardLeadController::class, 'reanalyze'])
-            ->middleware('analysis.enabled')
-            ->name('dashboard.leads.reanalyze');
-
         Route::get('/analises', [InsuranceAnalysisController::class, 'index'])
             ->name('insurance-analyses.index');
 
+        Route::get('/leads/{lead}/analises', [InsuranceAnalysisController::class, 'showLead'])
+            ->whereNumber('lead')
+            ->name('insurance-analyses.lead');
+
+        Route::put('/leads/{lead}/analises/despesas/salvar', [InsuranceAnalysisController::class, 'saveExpenses'])
+            ->middleware(['analysis.enabled', 'throttle:5,1'])->whereNumber('lead')
+            ->name('insurance-analyses.save-expenses');
+
+        Route::get('/leads/{lead}/analises/dados', [InsuranceAnalysisController::class, 'leadData'])
+            ->whereNumber('lead')
+            ->name('insurance-analyses.data');
+
         Route::get('/analises/{batch}', [InsuranceAnalysisController::class, 'show'])
+            ->whereNumber('batch')
             ->name('insurance-analyses.show');
 
         Route::post('/analises/provider/{analysis}/retry', [InsuranceAnalysisController::class, 'retry'])
@@ -64,9 +86,21 @@ Route::prefix('/Dashboard')->group(function () {
             ->middleware('analysis.enabled')
             ->name('insurance-analyses.provider-reanalysis');
 
+        Route::post('/analises/provider/{analysis}/despesas', [InsuranceAnalysisController::class, 'reanalyzeProviderExpenses'])
+            ->middleware(['analysis.enabled', 'throttle:10,1'])->whereNumber('analysis')
+            ->name('insurance-analyses.provider-expense-reanalysis');
+
         Route::post('/analises/provider/{analysis}/sync-status', [InsuranceAnalysisController::class, 'syncStatus'])
             ->middleware('analysis.enabled')
             ->name('insurance-analyses.sync-status');
+
+        Route::get('/analises/provider/{analysis}/cotacoes/{quote}/carta-recusa', [InsuranceAnalysisController::class, 'refusalLetter'])
+            ->middleware('throttle:20,1')->whereNumber(['analysis', 'quote'])
+            ->name('insurance-analyses.refusal-letter');
+
+        Route::get('/analises/provider/{analysis}/cotacoes/{quote}/pdf-cotacao', [InsuranceAnalysisController::class, 'quotePdf'])
+            ->middleware('throttle:20,1')->whereNumber(['analysis', 'quote'])
+            ->name('insurance-analyses.quote-pdf');
     });
 
     Route::prefix('/Admin')->middleware(['auth:admin', 'corretor.active', 'admin.2fa'])->group(function () {
@@ -74,6 +108,10 @@ Route::prefix('/Dashboard')->group(function () {
         Route::get('/', [CorretorDashboardController::class, 'index'])
             ->middleware('can:access-dashboard')
             ->name('Dashboard-Admin');
+
+        Route::post('/notificacoes/leads/ler', LeadNotificationController::class)
+            ->middleware('can:view-leads')
+            ->name('admin.lead-notifications.read');
 
         Route::prefix('simulacoes')->name('admin.simulations.')->middleware(['can:access-simulation-forms'])
             ->group(function () {
@@ -127,15 +165,26 @@ Route::prefix('/Dashboard')->group(function () {
             ->middleware(['can:edit-leads', 'throttle:5,1'])
             ->name('admin.leads.leadlovers.correct');
 
-        Route::post('/leads/{lead}/reanalisar', [DashboardLeadController::class, 'adminReanalyze'])
-            ->middleware(['can:create-analysis', 'analysis.enabled'])
-            ->name('admin.leads.reanalyze');
-
         Route::get('/analises', [InsuranceAnalysisController::class, 'adminIndex'])
             ->middleware('can:view-analyses')
             ->name('admin.insurance-analyses.index');
 
+        Route::get('/leads/{lead}/analises', [InsuranceAnalysisController::class, 'adminShowLead'])
+            ->middleware('can:view-analyses')
+            ->whereNumber('lead')
+            ->name('admin.insurance-analyses.lead');
+
+        Route::put('/leads/{lead}/analises/despesas/salvar', [InsuranceAnalysisController::class, 'saveExpenses'])
+            ->middleware(['analysis.enabled', 'throttle:5,1'])->whereNumber('lead')
+            ->name('admin.insurance-analyses.save-expenses');
+
+        Route::get('/leads/{lead}/analises/dados', [InsuranceAnalysisController::class, 'adminLeadData'])
+            ->middleware('can:view-analyses')
+            ->whereNumber('lead')
+            ->name('admin.insurance-analyses.data');
+
         Route::get('/analises/{batch}', [InsuranceAnalysisController::class, 'adminShow'])
+            ->whereNumber('batch')
             ->middleware('can:view-analyses')
             ->name('admin.insurance-analyses.show');
 
@@ -147,9 +196,21 @@ Route::prefix('/Dashboard')->group(function () {
             ->middleware(['can:create-analysis', 'analysis.enabled'])
             ->name('admin.insurance-analyses.provider-reanalysis');
 
+        Route::post('/analises/provider/{analysis}/despesas', [InsuranceAnalysisController::class, 'adminReanalyzeProviderExpenses'])
+            ->middleware(['analysis.enabled', 'throttle:10,1'])->whereNumber('analysis')
+            ->name('admin.insurance-analyses.provider-expense-reanalysis');
+
         Route::post('/analises/provider/{analysis}/sync-status', [InsuranceAnalysisController::class, 'adminSyncStatus'])
             ->middleware(['can:view-analyses', 'analysis.enabled'])
             ->name('admin.insurance-analyses.sync-status');
+
+        Route::get('/analises/provider/{analysis}/cotacoes/{quote}/carta-recusa', [InsuranceAnalysisController::class, 'adminRefusalLetter'])
+            ->middleware(['can:view-analyses', 'throttle:20,1'])->whereNumber(['analysis', 'quote'])
+            ->name('admin.insurance-analyses.refusal-letter');
+
+        Route::get('/analises/provider/{analysis}/cotacoes/{quote}/pdf-cotacao', [InsuranceAnalysisController::class, 'adminQuotePdf'])
+            ->middleware(['can:view-analyses', 'throttle:20,1'])->whereNumber(['analysis', 'quote'])
+            ->name('admin.insurance-analyses.quote-pdf');
 
         Route::prefix('/equipe')
             ->name('admin.config-equipe.')
@@ -191,6 +252,11 @@ Route::prefix('/Dashboard')->group(function () {
                     ->whereNumber('company')
                     ->name('update');
 
+                Route::put('/{company}/senha', [ImobiliariaController::class, 'updatePassword'])
+                    ->middleware(['can:update-real-estate-company', 'throttle:5,1'])
+                    ->whereNumber('company')
+                    ->name('password.update');
+
                 Route::delete('/{company}', [ImobiliariaController::class, 'destroy'])
                     ->middleware(['can:delete-real-estate-company', 'throttle:5,1'])
                     ->whereNumber('company')
@@ -218,7 +284,7 @@ Route::middleware(['auth', '2fa'])->group(function () {
     Route::delete('/profile', [ProfileController::class, 'destroy'])->name('profile.destroy');
 });
 
-Route::middleware(['auth.unframed', 'ceo.registration.open'])->group(function () {
+Route::middleware(['auth.unframed', 'ceo.registration.open', 'throttle:tcc-auth-pages'])->group(function () {
     $ceoRegistrationPath = rtrim((string) config('admin.ceo_registration_path'), '/');
 
     Route::get($ceoRegistrationPath.'/access', [CorretorRegistrationController::class, 'showCeoRegistrationAccessForm'])
@@ -238,7 +304,7 @@ Route::middleware(['auth.unframed', 'ceo.registration.open'])->group(function ()
     });
 });
 
-Route::middleware(['auth.unframed', 'guest:admin', 'throttle:5,1'])->group(function () {
+Route::middleware(['auth.unframed', 'guest:admin', 'throttle:broker-access', 'throttle:tcc-auth-pages'])->group(function () {
     Route::get('/ceo/admin/login/form', [CorretorAuthController::class, 'ceoShowLoginForm'])
         ->name('admin.ceo.login');
 
@@ -264,6 +330,8 @@ Route::middleware(['auth:admin', 'corretor.active'])->group(function () {
 Route::prefix('simulacao')
     ->name('simulation.')
     ->group(function () {
+        Route::post('/consultar-cpf', [SimulationController::class, 'lookupCpf'])
+            ->middleware('throttle:6,1')->name('cpf.lookup');
         // Página inicial do questionário.
         Route::get('/', [SimulationController::class, 'start'])
             ->middleware('throttle:simulation-page')
@@ -326,40 +394,36 @@ Route::get('/cep/{cep}', [CepController::class, 'show'])
     ->middleware('throttle:30,1')
     ->name('cep.show');
 
-Route::prefix('/empresa')->middleware(['guest', 'auth.unframed'])->group(function () {
+Route::prefix('/empresa')->middleware([RedirectAuthenticatedCompany::using('web'), 'auth.unframed', 'throttle:tcc-auth-pages'])->group(function () {
     Route::get('/form', [ImobiliariaRegistrationController::class, 'showRegistrationForm'])->name('empresa.register.form');
     Route::post('/register', [ImobiliariaRegistrationController::class, 'store'])
         ->middleware('throttle:5,1')
         ->name('empresa.register.post');
     Route::get('/login', [ImobiliariaAuthController::class, 'showLoginForm'])->name('empresa.login');
     Route::post('/login/post', [ImobiliariaAuthController::class, 'login'])
-        ->middleware('throttle:10,1')
+        ->middleware('throttle:company-login-access')
         ->name('empresa.login.post');
-});
 
-Route::post('/empresa/logout', [ImobiliariaAuthController::class, 'logout'])
-    ->middleware('auth')
-    ->name('empresa.logout');
-
-Route::middleware(['guest', 'auth.unframed'])->group(function () {
-    Route::get('/empresa/forgot-password', [CompanyPasswordResetLinkController::class, 'create'])
+    Route::get('/forgot-password', [CompanyPasswordResetLinkController::class, 'create'])
         ->name('company.password.request');
 
-    Route::post('/empresa/forgot-password', [CompanyPasswordResetLinkController::class, 'store'])
+    Route::post('/forgot-password', [CompanyPasswordResetLinkController::class, 'store'])
         ->middleware('throttle:5,1')
         ->name('company.password.email');
 
-    Route::get('/empresa/reset-password/{token}', [CompanyNewPasswordController::class, 'create'])
+    Route::get('/reset-password/{token}', [CompanyNewPasswordController::class, 'create'])
         ->name('company.password.reset');
 
-    Route::post('/empresa/reset-password', [CompanyNewPasswordController::class, 'store'])
+    Route::post('/reset-password', [CompanyNewPasswordController::class, 'store'])
         ->middleware('throttle:10,1')
         ->name('company.password.store');
 });
 
 require __DIR__.'/auth.php';
 
-Route::middleware('auth')->group(function () {
+Route::middleware('auth:web')->group(function () {
+    Route::post('/empresa/logout', [ImobiliariaAuthController::class, 'logout'])->name('empresa.logout');
+
     Route::get('/2fa', [TwoFactorController::class, 'index'])->name('2fa');
     Route::post('/2fa', [TwoFactorController::class, 'verify'])->name('2fa.verify.post');
     Route::post('/2fa/resend', [TwoFactorController::class, 'resend'])->name('2fa.resend');

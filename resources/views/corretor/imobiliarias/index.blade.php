@@ -56,7 +56,7 @@
     };
 @endphp
 
-<div class="dashboard-shell real-estate-admin real-estate-index-page">
+<div class="dashboard-shell real-estate-admin real-estate-index-page management-workspace">
     <div class="container-fluid company-index-container px-3 px-lg-4 py-4">
         @if (session('error'))
             <div class="alert alert-danger border-0 rounded-4 shadow-sm mb-4" role="alert" aria-live="assertive">
@@ -88,85 +88,24 @@
             </div>
         @endif
 
-        <header class="company-index-header mb-4" aria-labelledby="companies-page-title" data-reveal>
-            <div>
-                <nav aria-label="Navegação estrutural" class="mb-3">
-                    <ol class="breadcrumb mb-0">
-                        <li class="breadcrumb-item">
-                            <a href="{{ route('Dashboard-Admin') }}">Dashboard</a>
-                        </li>
-                        <li class="breadcrumb-item active" aria-current="page">Imobiliárias</li>
-                    </ol>
-                </nav>
+        <x-management-page-header
+            :title="\App\Support\BrandingText::choose('Imobiliárias cadastradas', 'Empresas cadastradas')"
+            eyebrow="Gestão de parceiros" heading-id="companies-page-title"
+            description="Consulte contatos, códigos de acesso e a disponibilidade dos formulários.">
+            @can('create-real-estate-company')
+                <a href="{{ route('admin.imobiliarias.create') }}" class="btn btn-primary">
+                    <i class="bi bi-plus-lg me-1" aria-hidden="true"></i>{{ \App\Support\BrandingText::choose('Cadastrar imobiliária', 'Cadastrar empresa') }}
+                </a>
+            @endcan
+        </x-management-page-header>
 
-                <div class="d-flex flex-column flex-xl-row align-items-xl-center justify-content-between gap-3">
-                    <div class="company-page-hero__copy">
-                        <span class="company-eyebrow">
-                            <i class="bi bi-buildings" aria-hidden="true"></i>
-                            Gestão de parceiros
-                        </span>
-                        <h1 id="companies-page-title" class="display-6 fw-bold mb-2">Imobiliárias cadastradas</h1>
-                        <p class="mb-0">
-                            Consulte os dados de acesso, acompanhe a disponibilidade dos formulários e encontre
-                            rapidamente uma imobiliária.
-                        </p>
-                    </div>
-
-                    @can('create-real-estate-company')
-                        <a href="{{ route('admin.imobiliarias.create') }}" class="btn btn-primary text-white company-index-create">
-                            <i class="bi bi-plus-lg" aria-hidden="true"></i>
-                            Cadastrar imobiliária
-                        </a>
-                    @endcan
-                </div>
-            </div>
-        </header>
-
-        <section class="company-overview-strip mb-4" aria-label="Resumo das imobiliárias" data-reveal data-reveal-delay="40">
-            <div class="company-overview-item">
-                <article class="company-summary-card company-summary-card--total h-100">
-                    <div class="card-body">
-                        <div class="company-summary-card__icon" aria-hidden="true">
-                            <i class="bi bi-buildings"></i>
-                        </div>
-                        <div>
-                            <p class="company-summary-card__label">Total de imobiliárias</p>
-                            <p class="company-summary-card__value" data-count-up="{{ $summary['total'] ?? 0 }}">{{ number_format($summary['total'] ?? 0, 0, ',', '.') }}</p>
-                            <p class="company-summary-card__hint mb-0">parceiros cadastrados</p>
-                        </div>
-                    </div>
-                </article>
-            </div>
-
-            <div class="company-overview-item">
-                <article class="company-summary-card company-summary-card--active h-100">
-                    <div class="card-body">
-                        <div class="company-summary-card__icon" aria-hidden="true">
-                            <i class="bi bi-check-circle"></i>
-                        </div>
-                        <div>
-                            <p class="company-summary-card__label">Formulários ativos</p>
-                            <p class="company-summary-card__value" data-count-up="{{ $summary['active'] ?? 0 }}">{{ number_format($summary['active'] ?? 0, 0, ',', '.') }}</p>
-                            <p class="company-summary-card__hint mb-0">prontos para receber leads</p>
-                        </div>
-                    </div>
-                </article>
-            </div>
-
-            <div class="company-overview-item">
-                <article class="company-summary-card company-summary-card--inactive h-100">
-                    <div class="card-body">
-                        <div class="company-summary-card__icon" aria-hidden="true">
-                            <i class="bi bi-pause-circle"></i>
-                        </div>
-                        <div>
-                            <p class="company-summary-card__label">Formulários inativos</p>
-                            <p class="company-summary-card__value" data-count-up="{{ $summary['inactive'] ?? 0 }}">{{ number_format($summary['inactive'] ?? 0, 0, ',', '.') }}</p>
-                            <p class="company-summary-card__hint mb-0">temporariamente pausados</p>
-                        </div>
-                    </div>
-                </article>
-            </div>
+        <section class="management-metrics management-metrics--three" aria-label="Resumo dos parceiros">
+            <x-dashboard-metric :label="\App\Support\BrandingText::choose('Total de imobiliárias', 'Total de empresas')"
+                :value="$summary['total'] ?? 0" detail="Parceiros cadastrados" icon="bi-buildings" />
+            <x-dashboard-metric label="Formulários ativos" :value="$summary['active'] ?? 0"
+                detail="Disponíveis para receber leads" icon="bi-check-circle" tone="positive" />
+            <x-dashboard-metric label="Formulários inativos" :value="$summary['inactive'] ?? 0"
+                detail="Recebimento de leads pausado" icon="bi-pause-circle" />
         </section>
 
         <div class="company-directory" data-reveal data-reveal-delay="80">
@@ -174,7 +113,7 @@
             <div class="card-body p-3 p-lg-4">
                 <div class="d-flex align-items-center justify-content-between gap-3 mb-3">
                     <div>
-                        <h2 id="company-filter-title" class="h5 fw-bold mb-1">Encontre uma imobiliária</h2>
+                        <h2 id="company-filter-title" class="h5 fw-bold mb-1">{{ \App\Support\BrandingText::choose('Encontre uma imobiliária', 'Encontre uma empresa') }}</h2>
                         <p class="text-muted small mb-0">Use um ou mais filtros para refinar a listagem.</p>
                     </div>
                     @if ($hasFilters)
@@ -234,21 +173,21 @@
                     @if ($hasFilters)
                         <h2 class="h4 fw-bold mt-4">Nenhum resultado para os filtros aplicados</h2>
                         <p class="text-muted mx-auto mb-4">
-                            Revise a busca ou o status selecionado para encontrar outras imobiliárias.
+                            {{ \App\Support\BrandingText::choose('Revise a busca ou o status selecionado para encontrar outras imobiliárias.', 'Revise a busca ou o status selecionado para encontrar outras empresas.') }}
                         </p>
                         <a href="{{ route('admin.imobiliarias.index') }}" class="btn btn-outline-primary">
                             <i class="bi bi-arrow-counterclockwise me-1" aria-hidden="true"></i>
                             Limpar filtros
                         </a>
                     @else
-                        <h2 class="h4 fw-bold mt-4">Nenhuma imobiliária cadastrada</h2>
+                        <h2 class="h4 fw-bold mt-4">{{ \App\Support\BrandingText::choose('Nenhuma imobiliária cadastrada', 'Nenhuma empresa cadastrada') }}</h2>
                         <p class="text-muted mx-auto mb-4">
-                            Assim que uma imobiliária for cadastrada, seus dados aparecerão nesta página.
+                            {{ \App\Support\BrandingText::choose('Assim que uma imobiliária for cadastrada, seus dados aparecerão nesta página.', 'Assim que uma empresa for cadastrada, seus dados aparecerão nesta página.') }}
                         </p>
                         @can('create-real-estate-company')
-                            <a href="{{ route('admin.imobiliarias.create') }}" class="btn btn-primary">
+                            <a href="{{ route('admin.imobiliarias.create') }}" class="btn btn-primary text-white">
                                 <i class="bi bi-plus-lg me-1" aria-hidden="true"></i>
-                                Cadastrar primeira imobiliária
+                                {{ \App\Support\BrandingText::choose('Cadastrar primeira imobiliária', 'Cadastrar primeira empresa') }}
                             </a>
                         @endcan
                     @endif
@@ -259,7 +198,7 @@
                 <div class="card-body p-0">
                     <div class="company-list-card__header">
                         <div>
-                            <h2 id="company-list-title" class="h5 fw-bold mb-1">Lista de imobiliárias</h2>
+                            <h2 id="company-list-title" class="h5 fw-bold mb-1">{{ \App\Support\BrandingText::choose('Lista de imobiliárias', 'Lista de empresas') }}</h2>
                             <p class="text-muted small mb-0">
                                 Exibindo {{ $companies->firstItem() }}–{{ $companies->lastItem() }} de
                                 {{ number_format($companies->total(), 0, ',', '.') }} resultados
@@ -267,12 +206,12 @@
                         </div>
                     </div>
 
-                    <div class="d-none d-lg-block table-responsive" role="region" aria-label="Tabela de imobiliárias" tabindex="0">
+                    <div class="d-none d-lg-block table-responsive" role="region" aria-label="{{ \App\Support\BrandingText::choose('Tabela de imobiliárias', 'Tabela de empresas') }}" tabindex="0">
                         <table class="table company-table align-middle mb-0">
-                            <caption class="visually-hidden">Imobiliárias cadastradas: contatos, localização, código de acesso e status dos formulários.</caption>
+                            <caption class="visually-hidden">{{ \App\Support\BrandingText::choose('Imobiliárias cadastradas: contatos, localização, código de acesso e status dos formulários.', 'Empresas cadastradas: contatos, localização, código de acesso e status dos formulários.') }}</caption>
                             <thead>
                                 <tr>
-                                    <th scope="col">Imobiliária</th>
+                                    <th scope="col">{{ \App\Support\BrandingText::choose('Imobiliária', 'Empresa') }}</th>
                                     <th scope="col">Documentos e contato</th>
                                     <th scope="col">Localização</th>
                                      <th scope="col">Código de acesso</th>
@@ -329,7 +268,7 @@
                                                         class="btn company-copy-button"
                                                         data-copy-code="{{ $company->lead_access_code }}"
                                                         data-copy-feedback="copy-feedback-{{ $company->id }}"
-                                                        aria-label="Copiar o código {{ $company->lead_access_code }} da imobiliária {{ $company->name }}"
+                                                        aria-label="{{ \App\Support\BrandingText::choose('Copiar o código da imobiliária', 'Copiar o código da empresa') }} {{ $company->name }}: {{ $company->lead_access_code }}"
                                                         title="Copiar código"
                                                     >
                                                         <i class="bi bi-copy" aria-hidden="true"></i>
@@ -361,6 +300,8 @@
                                                             data-company-edit
                                                             data-company-id="{{ $company->id }}"
                                                             data-company-update-url="{{ route('admin.imobiliarias.update', ['company' => $company]) }}"
+                                                            data-company-password-url="{{ route('admin.imobiliarias.password.update', ['company' => $company]) }}"
+                                                            data-company-has-password="{{ $company->has_password ? 'true' : 'false' }}"
                                                             data-company-name="{{ $company->name }}"
                                                             data-company-email="{{ $company->email }}"
                                                             data-company-phone="{{ $company->phone }}"
@@ -368,10 +309,12 @@
                                                             data-company-cep="{{ $company->cep }}"
                                                             data-company-city="{{ $company->city }}"
                                                             data-company-state="{{ $company->state }}"
+                                                            data-company-tokio-code="{{ $company->tokio_partner_code }}"
+                                                            data-company-porto-code="{{ $company->porto_partner_code }}"
                                                             data-company-status="{{ $company->lead_form_active ? '1' : '0' }}"
                                                             data-bs-toggle="modal"
                                                             data-bs-target="#companyEditModal"
-                                                            aria-label="Editar a imobiliária {{ $company->name }}"
+                                                            aria-label="{{ \App\Support\BrandingText::choose('Editar a imobiliária', 'Editar a empresa') }} {{ $company->name }}"
                                                             title="Editar"
                                                         >
                                                             <i class="bi bi-pencil-square" aria-hidden="true"></i>
@@ -388,7 +331,7 @@
                                                             data-company-name="{{ $company->name }}"
                                                             data-bs-toggle="modal"
                                                             data-bs-target="#companyDeleteModal"
-                                                            aria-label="Remover a imobiliária {{ $company->name }}"
+                                                            aria-label="{{ \App\Support\BrandingText::choose('Remover a imobiliária', 'Remover a empresa') }} {{ $company->name }}"
                                                             title="Remover"
                                                         >
                                                             <i class="bi bi-trash3" aria-hidden="true"></i>
@@ -462,7 +405,7 @@
                                             class="btn btn-sm company-copy-button company-copy-button--labeled"
                                             data-copy-code="{{ $company->lead_access_code }}"
                                             data-copy-feedback="copy-mobile-feedback-{{ $company->id }}"
-                                            aria-label="Copiar o código {{ $company->lead_access_code }} da imobiliária {{ $company->name }}"
+                                            aria-label="{{ \App\Support\BrandingText::choose('Copiar o código da imobiliária', 'Copiar o código da empresa') }} {{ $company->name }}: {{ $company->lead_access_code }}"
                                         >
                                             <i class="bi bi-copy" aria-hidden="true"></i>
                                             <span data-copy-label>Copiar</span>
@@ -480,6 +423,8 @@
                                                 data-company-edit
                                                 data-company-id="{{ $company->id }}"
                                                 data-company-update-url="{{ route('admin.imobiliarias.update', ['company' => $company]) }}"
+                                                data-company-password-url="{{ route('admin.imobiliarias.password.update', ['company' => $company]) }}"
+                                                data-company-has-password="{{ $company->has_password ? 'true' : 'false' }}"
                                                 data-company-name="{{ $company->name }}"
                                                 data-company-email="{{ $company->email }}"
                                                 data-company-phone="{{ $company->phone }}"
@@ -487,6 +432,8 @@
                                                 data-company-cep="{{ $company->cep }}"
                                                 data-company-city="{{ $company->city }}"
                                                 data-company-state="{{ $company->state }}"
+                                                data-company-tokio-code="{{ $company->tokio_partner_code }}"
+                                                data-company-porto-code="{{ $company->porto_partner_code }}"
                                                 data-company-status="{{ $company->lead_form_active ? '1' : '0' }}"
                                                 data-bs-toggle="modal"
                                                 data-bs-target="#companyEditModal"
@@ -517,9 +464,9 @@
                     </div>
 
                     <footer class="company-directory-footer">
-                        <p class="mb-0">{{ number_format($companies->total(), 0, ',', '.') }} {{ $companies->total() === 1 ? 'imobiliária' : 'imobiliárias' }}</p>
+                        <p class="mb-0">{{ number_format($companies->total(), 0, ',', '.') }} {{ $companies->total() === 1 ? \App\Support\BrandingText::choose('imobiliária', 'empresa') : \App\Support\BrandingText::choose('imobiliárias', 'empresas') }}</p>
                         @if ($companies->hasPages())
-                            <div class="company-pagination" aria-label="Paginação de imobiliárias">
+                            <div class="company-pagination" aria-label="{{ \App\Support\BrandingText::choose('Paginação de imobiliárias', 'Paginação de empresas') }}">
                                 {{ $companies->onEachSide(1)->links('pagination::bootstrap-5') }}
                             </div>
                         @endif
@@ -530,233 +477,11 @@
         </div>
     </div>
 
-    @can('update-real-estate-company')
-        <div
-            class="modal fade company-edit-modal"
-            id="companyEditModal"
-            tabindex="-1"
-            aria-labelledby="company-edit-modal-title"
-            aria-hidden="true"
-            data-company-edit-modal
-            data-reopen-company-id="{{ $editingCompany?->id }}"
-            data-preserve-input="{{ $hasEditErrors && $editingCompany ? 'true' : 'false' }}"
-        >
-            <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable modal-lg">
-                <div class="modal-content">
-                    <form
-                        method="POST"
-                        action="{{ $editingCompany ? route('admin.imobiliarias.update', ['company' => $editingCompany]) : '#' }}"
-                        data-company-edit-form
-                    >
-                        @csrf
-                        @method('PATCH')
-                        <input type="hidden" name="_editing_company_id" value="{{ $editingCompany?->id }}" data-edit-company-id>
-
-                        <div class="modal-header">
-                            <div>
-                                <span class="company-modal-eyebrow">Editar imobiliária</span>
-                                <h2 class="modal-title fs-5" id="company-edit-modal-title">
-                                    <span data-edit-company-title>{{ $editingCompany?->name }}</span>
-                                </h2>
-                            </div>
-                            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button>
-                        </div>
-
-                        <div class="modal-body">
-                            @if ($hasEditErrors)
-                                <div class="alert alert-danger company-modal-validation" role="alert">
-                                    <i class="bi bi-exclamation-triangle-fill" aria-hidden="true"></i>
-                                    <div>
-                                        <strong>Revise os campos destacados.</strong>
-                                        <div>As informações enviadas foram preservadas.</div>
-                                    </div>
-                                </div>
-                            @endif
-
-                            <div class="row g-3">
-                                <div class="col-12">
-                                    <label for="edit-company-name" class="form-label fw-semibold">
-                                        Nome da imobiliária <span class="text-danger" aria-hidden="true">*</span>
-                                    </label>
-                                    <input
-                                        type="text"
-                                        id="edit-company-name"
-                                        name="name"
-                                        value="{{ $hasEditErrors ? old('name') : '' }}"
-                                        class="form-control @error('name') is-invalid @enderror"
-                                        maxlength="255"
-                                        autocomplete="organization"
-                                        @error('name') aria-describedby="edit-company-name-error" @enderror
-                                        required
-                                        autofocus
-                                    >
-                                    @error('name')
-                                        <div id="edit-company-name-error" class="invalid-feedback">{{ $message }}</div>
-                                    @enderror
-                                </div>
-
-                                <div class="col-12 col-md-7">
-                                    <label for="edit-company-email" class="form-label fw-semibold">
-                                        E-mail <span class="text-danger" aria-hidden="true">*</span>
-                                    </label>
-                                    <input
-                                        type="email"
-                                        id="edit-company-email"
-                                        name="email"
-                                        value="{{ $hasEditErrors ? old('email') : '' }}"
-                                        class="form-control @error('email') is-invalid @enderror"
-                                        maxlength="255"
-                                        autocomplete="email"
-                                        @error('email') aria-describedby="edit-company-email-error" @enderror
-                                        required
-                                    >
-                                    @error('email')
-                                        <div id="edit-company-email-error" class="invalid-feedback">{{ $message }}</div>
-                                    @enderror
-                                </div>
-
-                                <div class="col-12 col-md-5">
-                                    <label for="edit-company-phone" class="form-label fw-semibold">
-                                        Telefone <span class="text-danger" aria-hidden="true">*</span>
-                                    </label>
-                                    <input
-                                        type="tel"
-                                        id="edit-company-phone"
-                                        name="phone"
-                                        value="{{ $hasEditErrors ? old('phone') : '' }}"
-                                        class="form-control @error('phone') is-invalid @enderror"
-                                        inputmode="numeric"
-                                        maxlength="15"
-                                        autocomplete="tel"
-                                        placeholder="(00) 00000-0000"
-                                        data-company-phone-input
-                                        @error('phone') aria-describedby="edit-company-phone-error" @enderror
-                                        required
-                                    >
-                                    @error('phone')
-                                        <div id="edit-company-phone-error" class="invalid-feedback">{{ $message }}</div>
-                                    @enderror
-                                </div>
-
-                                <div class="col-12 col-md-6">
-                                    <label for="edit-company-cnpj" class="form-label fw-semibold">
-                                        CPF ou CNPJ <span class="text-danger" aria-hidden="true">*</span>
-                                    </label>
-                                    <input
-                                        type="text"
-                                        id="edit-company-cnpj"
-                                        name="cnpj"
-                                        value="{{ $hasEditErrors ? old('cnpj') : '' }}"
-                                        class="form-control @error('cnpj') is-invalid @enderror"
-                                        inputmode="numeric"
-                                        maxlength="18"
-                                        placeholder="CPF ou CNPJ"
-                                        data-company-cnpj-input
-                                        @error('cnpj') aria-describedby="edit-company-cnpj-error" @enderror
-                                        required
-                                    >
-                                    @error('cnpj')
-                                        <div id="edit-company-cnpj-error" class="invalid-feedback">{{ $message }}</div>
-                                    @enderror
-                                </div>
-
-                                <div class="col-12 col-md-6">
-                                    <label for="edit-company-cep" class="form-label fw-semibold">
-                                        CEP <span class="text-danger" aria-hidden="true">*</span>
-                                    </label>
-                                    <input
-                                        type="text"
-                                        id="edit-company-cep"
-                                        name="cep"
-                                        value="{{ $hasEditErrors ? old('cep') : '' }}"
-                                        class="form-control @error('cep') is-invalid @enderror"
-                                        inputmode="numeric"
-                                        maxlength="9"
-                                        autocomplete="postal-code"
-                                        placeholder="00000-000"
-                                        data-company-cep-input
-                                        @error('cep') aria-describedby="edit-company-cep-error" @enderror
-                                        required
-                                    >
-                                    @error('cep')
-                                        <div id="edit-company-cep-error" class="invalid-feedback">{{ $message }}</div>
-                                    @enderror
-                                </div>
-
-                                <div class="col-12 col-md-8">
-                                    <label for="edit-company-city" class="form-label fw-semibold">
-                                        Cidade <span class="text-danger" aria-hidden="true">*</span>
-                                    </label>
-                                    <input
-                                        type="text"
-                                        id="edit-company-city"
-                                        name="city"
-                                        value="{{ $hasEditErrors ? old('city') : '' }}"
-                                        class="form-control @error('city') is-invalid @enderror"
-                                        maxlength="100"
-                                        autocomplete="address-level2"
-                                        @error('city') aria-describedby="edit-company-city-error" @enderror
-                                        required
-                                    >
-                                    @error('city')
-                                        <div id="edit-company-city-error" class="invalid-feedback">{{ $message }}</div>
-                                    @enderror
-                                </div>
-
-                                <div class="col-12 col-md-4">
-                                    <label for="edit-company-state" class="form-label fw-semibold">
-                                        UF <span class="text-danger" aria-hidden="true">*</span>
-                                    </label>
-                                    <input
-                                        type="text"
-                                        id="edit-company-state"
-                                        name="state"
-                                        value="{{ $hasEditErrors ? old('state') : '' }}"
-                                        class="form-control text-uppercase @error('state') is-invalid @enderror"
-                                        maxlength="2"
-                                        autocomplete="address-level1"
-                                        @error('state') aria-describedby="edit-company-state-error" @enderror
-                                        required
-                                    >
-                                    @error('state')
-                                        <div id="edit-company-state-error" class="invalid-feedback">{{ $message }}</div>
-                                    @enderror
-                                </div>
-
-                                <div class="col-12">
-                                    <label for="edit-company-status" class="form-label fw-semibold">
-                                        Status do formulário <span class="text-danger" aria-hidden="true">*</span>
-                                    </label>
-                                    <select
-                                        id="edit-company-status"
-                                        name="lead_form_active"
-                                        class="form-select @error('lead_form_active') is-invalid @enderror"
-                                        @error('lead_form_active') aria-describedby="edit-company-status-error" @enderror
-                                        required
-                                    >
-                                        <option value="1" @selected($hasEditErrors && (string) old('lead_form_active') === '1')>Ativo</option>
-                                        <option value="0" @selected($hasEditErrors && (string) old('lead_form_active') === '0')>Inativo</option>
-                                    </select>
-                                    @error('lead_form_active')
-                                        <div id="edit-company-status-error" class="invalid-feedback">{{ $message }}</div>
-                                    @enderror
-                                </div>
-                            </div>
-                        </div>
-
-                        <div class="modal-footer">
-                            <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button>
-                            <button type="submit" class="btn btn-primary" data-company-edit-submit>
-                                <span class="spinner-border spinner-border-sm me-2" data-submit-spinner aria-hidden="true" hidden></span>
-                                <span data-submit-label>Salvar alterações</span>
-                            </button>
-                        </div>
-                    </form>
-                </div>
-            </div>
-        </div>
-    @endcan
-
+    @include('corretor.imobiliarias.edit', [
+        'editingCompany' => $editingCompany,
+        'hasEditErrors' => $hasEditErrors,
+    ])
+    @include('corretor.imobiliarias.partials.password-modal')
     @can('delete-real-estate-company')
         <div
             class="modal fade company-delete-modal"
@@ -774,7 +499,7 @@
                         @method('DELETE')
 
                         <div class="modal-header">
-                            <h2 class="modal-title fs-5" id="company-delete-modal-title">Remover imobiliária</h2>
+                            <h2 class="modal-title fs-5" id="company-delete-modal-title">{{ \App\Support\BrandingText::choose('Remover imobiliária', 'Remover empresa') }}</h2>
                             <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button>
                         </div>
 
@@ -783,7 +508,7 @@
                                 <i class="bi bi-exclamation-triangle-fill"></i>
                             </div>
                             <p id="company-delete-modal-description" class="mb-2">
-                                Confirma a remoção da imobiliária <strong data-delete-company-name></strong>?
+                                {{ \App\Support\BrandingText::choose('Confirma a remoção da imobiliária', 'Confirma a remoção da empresa') }} <strong data-delete-company-name></strong>?
                             </p>
                             <p class="text-danger fw-semibold mb-0">Esta ação é irreversível.</p>
                         </div>

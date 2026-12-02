@@ -6,14 +6,15 @@ use App\Events\DashboardActivityChanged;
 use App\Http\Requests\RecoverCompanyAccessCodeRequest;
 use App\Http\Requests\StoreSimulationLeadRequest;
 use App\Jobs\RecoverCompanyAccessCodeJob;
-use App\Jobs\SendLeadToLeadLoversJob;
 use App\Jobs\StartInsuranceAnalysesBatchJob;
 use App\Models\Imobiliaria;
 use App\Models\InsuranceAnalysisBatch;
 use App\Models\Lead;
+use App\Services\Leads\CompanyApplicantService;
+use App\Services\Lookup\CpfLookupService;
+use App\Support\CompanyConstitution;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
@@ -23,6 +24,15 @@ use Illuminate\View\View;
 
 class SimulationController extends Controller
 {
+    public function lookupCpf(\App\Http\Requests\LookupSimulationCpfRequest $request): \Illuminate\Http\JsonResponse
+    {
+        $person = $this->cpfLookup->lookupPerson($request->validated('cpf'));
+
+        return response()->json(['name' => $person['name']])->header('Cache-Control', 'no-store, private');
+    }
+
+    public function __construct(private CompanyApplicantService $companyApplicants, private CpfLookupService $cpfLookup) {}
+
     private const REGISTERED_COMPANY_SESSION_KEY = 'simulation.registered_company_access';
 
     private const ADMIN_UNLINKED_TYPES = [
@@ -186,6 +196,8 @@ class SimulationController extends Controller
                 );
         }
 
+        $request->attributes->set('resolved_birthdates', $this->cpfLookup->resolveBirthdates($request->validated()));
+
         $lead = DB::transaction(function () use ($request, $company) {
             return $this->saveLead(
                 $request,
@@ -274,6 +286,8 @@ class SimulationController extends Controller
                 );
         }
 
+        $request->attributes->set('resolved_birthdates', $this->cpfLookup->resolveBirthdates($request->validated()));
+
         $lead = DB::transaction(function () use ($request, $tipo) {
             return $this->saveLead(
                 $request,
@@ -309,6 +323,8 @@ class SimulationController extends Controller
         ) {
             return $this->redirectToRegisteredCompanyAccess();
         }
+
+        $request->attributes->set('resolved_birthdates', $this->cpfLookup->resolveBirthdates($request->validated()));
 
         $lead = DB::transaction(function () use ($request, $company) {
             return $this->saveLead($request, [
@@ -357,6 +373,8 @@ class SimulationController extends Controller
             ]);
         }
 
+        $request->attributes->set('resolved_birthdates', $this->cpfLookup->resolveBirthdates($request->validated()));
+
         $lead = DB::transaction(function () use ($request, $responsavelTipo) {
             return $this->saveLead($request, [
                 'tipo_solicitante' => $responsavelTipo,
@@ -381,6 +399,8 @@ class SimulationController extends Controller
 
     public function storeTenantLead(StoreSimulationLeadRequest $request)
     {
+        $request->attributes->set('resolved_birthdates', $this->cpfLookup->resolveBirthdates($request->validated()));
+
         $lead = DB::transaction(function () use ($request) {
             return $this->saveLead($request, [
                 'tipo_solicitante' => 'locatario',
@@ -483,6 +503,8 @@ class SimulationController extends Controller
 
         if (
             ! $company
+            || ! is_string($company->lead_access_code)
+            || trim($company->lead_access_code) === ''
             || ! hash_equals(
                 $grant['code_fingerprint'],
                 $this->companyCodeFingerprint($company->lead_access_code)
@@ -530,7 +552,7 @@ class SimulationController extends Controller
         array $context,
         bool $allowExistingUpdate = false
     ): Lead {
-        $data = $request->validated();
+        $data = array_merge($request->validated(), $request->attributes->get('resolved_birthdates', []));
 
         $company = $context['company'] ?? null;
 
@@ -540,13 +562,8 @@ class SimulationController extends Controller
         $valorGas = (float) ($data['valor_gas'] ?? 0);
         $outrasDespesas = (float) ($data['outras_despesas'] ?? 0);
 
-        $valorAgua = isset($data['valor_agua']) && $data['valor_agua'] !== null && $data['valor_agua'] !== ''
-            ? (float) $data['valor_agua']
-            : $valorAluguel * 0.10;
-
-        $valorLuz = isset($data['valor_luz']) && $data['valor_luz'] !== null && $data['valor_luz'] !== ''
-            ? (float) $data['valor_luz']
-            : $valorAluguel * 0.10;
+        $valorAgua = (float) ($data['valor_agua'] ?? 0);
+        $valorLuz = (float) ($data['valor_luz'] ?? 0);
 
         $valorTotalEncargos = $valorAluguel
             + $valorCondominio
@@ -566,13 +583,22 @@ class SimulationController extends Controller
         }
 
         $leadAttributes = [
+            ...CompanyConstitution::attributes($data['cpf'], $data['tipo_locacao'], $data['empresa_constituida'] ?? null),
             'company_id' => $company?->id,
             'tipo_solicitante' => $context['tipo_solicitante'],
             'nome' => $data['nome'],
             'email' => $data['email'],
             'cpf' => $request->hasCompanyDocument() ? null : ($data['cpf'] ?? null),
+            'data_nascimento' => $data['data_nascimento'],
             'tipo_locacao' => $data['tipo_locacao'],
-            'descrever_atividade' => $data['descrever_atividade'] ?? null,
+            'motivo_contratacao' => $data['tipo_locacao'] === 'comercial'
+                ? ($data['motivo_contratacao'] ?? null)
+                : ($request->hasCompanyDocument() ? 'A' : null),
+            'ramo_atividade' => $data['ramo_atividade'] ?? null,
+            'descrever_atividade' => isset($data['atividade_economica_id'])
+                ? \App\Models\AtividadeEconomica::query()->disponiveis()->findOrFail($data['atividade_economica_id'])->descricao
+                : null,
+            'atividade_economica_id' => $data['atividade_economica_id'] ?? null,
             'tel' => $data['tel'] ?? null,
             'estado_civil' => $data['estado_civil'] ?? null,
             'imobiliaria' => $company?->name
@@ -595,6 +621,7 @@ class SimulationController extends Controller
         );
 
         $wasRecentlyCreated = $lead->wasRecentlyCreated;
+        $originalData = null;
 
         if (! $wasRecentlyCreated && ! $allowExistingUpdate) {
             return $lead;
@@ -605,6 +632,15 @@ class SimulationController extends Controller
                 ->whereKey($lead->getKey())
                 ->lockForUpdate()
                 ->firstOrFail();
+            $originalData = $this->editableLeadData($lead);
+            $leadAttributes = array_replace($leadAttributes, CompanyConstitution::attributes(
+                $data['cpf'], $data['tipo_locacao'], $data['empresa_constituida'] ?? null, $lead
+            ));
+            if ($data['tipo_locacao'] === 'comercial' && ! array_key_exists('ramo_atividade', $data)) {
+                unset($leadAttributes['ramo_atividade']);
+            }
+
+            unset($leadAttributes['tags_originais'], $leadAttributes['status']);
             $leadAttributes['leadlovers_status'] = in_array(
                 $lead->leadlovers_status,
                 ['sent', 'send'],
@@ -661,11 +697,14 @@ class SimulationController extends Controller
                 [
                     'nome' => $data['conjuge_nome'] ?? null,
                     'cpf' => $data['conjuge_cpf'] ?? null,
+                    'data_nascimento' => $data['conjuge_data_nascimento'] ?? null,
                 ]
             );
         } else {
             $lead->conjuge()->delete();
         }
+
+        $this->companyApplicants->sync($lead);
 
         $responsavelTipo = $context['tipo_solicitante'] ?? ($data['responsavel_tipo'] ?? null);
 
@@ -697,10 +736,16 @@ class SimulationController extends Controller
             $lead->locador()->delete();
         }
 
+        $dataChanged = ! $wasRecentlyCreated && $originalData !== $this->editableLeadData($lead);
+
+        if ($dataChanged) {
+            $lead->forceFill(['data_edited_at' => now()])->saveQuietly();
+        }
+
         $corretorId = $context['corretor_id'] ?? null;
 
-        if ($corretorId) {
-            $audiColumn = $lead->wasRecentlyCreated
+        if ($corretorId && ($wasRecentlyCreated || $dataChanged)) {
+            $audiColumn = $wasRecentlyCreated
             ? 'created_by_corretor_id'
             : 'updated_by_corretor_id';
 
@@ -709,21 +754,39 @@ class SimulationController extends Controller
             ])->saveQuietly();
         }
 
-        $companyId = $lead->company_id !== null ? (int) $lead->company_id : null;
-
-        $leadId = (int) $lead->id;
-
-        DashboardActivityChanged::dispatch(
-            'lead',
-            $leadId,
-            $companyId,
-            $wasRecentlyCreated
-                ? 'lead.created'
-                : 'lead.updated',
-        );
+        if (! $wasRecentlyCreated) {
+            DashboardActivityChanged::dispatch(
+                'lead',
+                (int) $lead->id,
+                $lead->company_id !== null ? (int) $lead->company_id : null,
+                'lead.updated',
+            );
+        }
 
         return $lead;
 
+    }
+
+    /** @return array<string, mixed> */
+    private function editableLeadData(Lead $lead): array
+    {
+        $relationships = ['lead_empresa', 'endereco', 'despesas', 'conjuge', 'locador', 'imobiliariaInformada'];
+        $lead->load($relationships);
+        $data = $lead->only([
+            'nome', 'email', 'cpf', 'data_nascimento', 'tipo_locacao', 'motivo_contratacao', 'ramo_atividade', 'descrever_atividade', 'atividade_economica_id', 'tel',
+            'estado_civil', 'tipo_vinculo', 'aceite_termos', 'observacoes',
+            'tipo_pessoa', 'empresa_constituida', 'data_fundacao_calculada',
+        ]);
+        $data['data_nascimento'] = $lead->data_nascimento?->toDateString();
+        $data['data_fundacao_calculada'] = $lead->data_fundacao_calculada?->toDateString();
+
+        foreach ($relationships as $relationship) {
+            $details = $lead->getRelation($relationship);
+            $data[$relationship] = $details === null ? null : collect($details->attributesToArray())
+                ->except(['id', 'lead_id', 'created_at', 'updated_at'])->all();
+        }
+
+        return $data;
     }
 
     /**
@@ -781,8 +844,6 @@ class SimulationController extends Controller
     private function dispatchLeadFlow(Lead $lead): void
     {
         if (! config('features.insurance_analysis.enabled', false)) {
-            SendLeadToLeadLoversJob::dispatch($lead->id)->afterCommit();
-
             return;
         }
 
@@ -803,12 +864,6 @@ class SimulationController extends Controller
             return;
         }
 
-        Bus::chain([
-            new SendLeadToLeadLoversJob($lead->id),
-            new StartInsuranceAnalysesBatchJob(
-                leadId: $lead->id,
-                isReanalysis: false
-            ),
-        ])->dispatch();
+        StartInsuranceAnalysesBatchJob::dispatch($lead->id)->afterCommit();
     }
 }

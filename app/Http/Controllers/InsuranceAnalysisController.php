@@ -2,161 +2,113 @@
 
 namespace App\Http\Controllers;
 
+use App\Exceptions\InsuranceProviderDisabled;
+use App\Exceptions\QuotePdfUnavailable;
+use App\Exceptions\RefusalLetterUnavailable;
+use App\Http\Resources\InsuranceAnalysisLeadResource;
 use App\Jobs\SyncProviderAnalysisStatusJob;
 use App\Models\Corretor;
-use App\Models\Imobiliaria;
 use App\Models\InsuranceAnalysis;
 use App\Models\InsuranceAnalysisBatch;
-use App\Services\LeadReanalysisService;
+use App\Models\InsuranceQuote;
+use App\Models\Lead;
+use App\Services\Insurance\InsuranceAnalysisPageService;
+use App\Services\Insurance\LeadReanalysisService;
+use App\Services\Insurance\QuotePdfDownloadService;
+use App\Services\Insurance\RefusalLetterDownloadService;
 use DomainException;
+use Illuminate\Contracts\Cache\LockTimeoutException;
+use Illuminate\Contracts\View\View;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Gate;
-use Illuminate\Validation\ValidationException;
+use Illuminate\Support\Facades\Log;
+use RuntimeException;
+use Symfony\Component\HttpFoundation\HeaderUtils;
 
 class InsuranceAnalysisController extends Controller
 {
     public function __construct(
-        private LeadReanalysisService $leadReanalysisService
+        private LeadReanalysisService $leadReanalysisService,
+        private InsuranceAnalysisPageService $analysisPageService,
     ) {}
 
-    /**
-     * Lista os lotes de análises no dashboard da imobiliária cadastrada.
-     */
-    public function index(Request $request)
+    public function saveExpenses(\App\Http\Requests\SaveLeadExpensesRequest $request, Lead $lead): JsonResponse
     {
-        $companyId = $this->currentCompanyId();
+        try {
+            $result = $this->leadReanalysisService->saveExpenses(
+                $lead, $request->validated(),
+                $request->routeIs('admin.*') ? Auth::guard('admin')->user() : null,
+            );
 
-        abort_if(! $companyId, 403, 'Empresa não identificada.');
-
-        $company = Imobiliaria::findOrFail($companyId);
-
-        $selectedStatus = $request->query('status');
-        $search = trim((string) $request->query('search'));
-
-        $totalBatches = InsuranceAnalysisBatch::where('company_id', $companyId)->count();
-
-        $runningBatches = InsuranceAnalysisBatch::where('company_id', $companyId)
-            ->whereIn('status', ['pending', 'running', 'processing'])
-            ->count();
-
-        $finishedBatches = InsuranceAnalysisBatch::where('company_id', $companyId)
-            ->whereIn('status', ['done', 'completed', 'completed_with_errors', 'finished'])
-            ->count();
-
-        $failedBatches = InsuranceAnalysisBatch::where('company_id', $companyId)
-            ->whereIn('status', ['failed', 'error', 'completed_with_errors'])
-            ->count();
-
-        $approvedAnalyses = InsuranceAnalysis::where('company_id', $companyId)
-            ->whereIn('status', ['approved', 'Approved', 'quoted'])
-            ->count();
-
-        $rejectedAnalyses = InsuranceAnalysis::where('company_id', $companyId)
-            ->whereIn('status', ['rejected', 'refused', 'denied', 'Denied', 'Refused'])
-            ->count();
-
-        $inProgressAnalyses = InsuranceAnalysis::with([
-            'lead',
-            'events',
-        ])
-            ->where('company_id', $companyId)
-            ->whereIn('status', ['pending', 'processing', 'queued', 'running'])
-            ->latest('updated_at')
-            ->limit(6)
-            ->get();
-
-        $batchesQuery = InsuranceAnalysisBatch::with([
-            'lead.despesas',
-            'lead.endereco',
-            'lead.conjuge',
-            'analyses.events',
-        ])
-            ->where('company_id', $companyId);
-
-        if (filled($selectedStatus)) {
-            $batchesQuery->where('status', $selectedStatus);
+            return response()->json(['message' => 'Despesas salvas. Escolha a companhia que deseja reanalisar.'] + $result);
+        } catch (DomainException $exception) {
+            return response()->json(['message' => $exception->getMessage()], 422);
         }
-
-        if (filled($search)) {
-            $batchesQuery->where(function ($query) use ($search) {
-                $query->whereHas('lead', function ($leadQuery) use ($search) {
-                    $leadQuery
-                        ->where('nome', 'like', "%{$search}%")
-                        ->orWhere('email', 'like', "%{$search}%")
-                        ->orWhere('cpf', 'like', "%{$search}%");
-                })
-                    ->orWhereHas('analyses', function ($analysisQuery) use ($search) {
-                        $analysisQuery
-                            ->where('provider', 'like', "%{$search}%")
-                            ->orWhere('quote_id', 'like', "%{$search}%")
-                            ->orWhere('quote_number', 'like', "%{$search}%")
-                            ->orWhere('product_key', 'like', "%{$search}%");
-                    });
-            });
-        }
-
-        $batches = $batchesQuery
-            ->latest()
-            ->paginate(2)
-            ->withQueryString();
-
-        $dashboardStats = [
-            'totalBatches' => $totalBatches,
-            'runningBatches' => $runningBatches,
-            'finishedBatches' => $finishedBatches,
-            'failedBatches' => $failedBatches,
-            'approvedAnalyses' => $approvedAnalyses,
-            'rejectedAnalyses' => $rejectedAnalyses,
-        ];
-
-        return view('insurance-analyses.dashboard-user.index', [
-            'company' => $company,
-            'batches' => $batches,
-            'inProgressAnalyses' => $inProgressAnalyses,
-            'dashboardStats' => $dashboardStats,
-            'selectedStatus' => $selectedStatus,
-            'search' => $search,
-        ]);
     }
 
-    /**
-     * Mostra detalhes de um lote específico no dashboard da imobiliária cadastrada.
-     */
-    public function show(InsuranceAnalysisBatch $batch)
+    public function reanalyzeProviderExpenses(\App\Http\Requests\ReanalyzeProviderExpensesRequest $request, InsuranceAnalysis $analysis): JsonResponse
     {
-        $companyId = $this->currentCompanyId();
+        return $this->saveExpensesAndReanalyzeProvider($request, $analysis, false);
+    }
 
-        abort_if(! $companyId, 403, 'Empresa não identificada.');
+    public function adminReanalyzeProviderExpenses(\App\Http\Requests\ReanalyzeProviderExpensesRequest $request, InsuranceAnalysis $analysis): JsonResponse
+    {
+        return $this->saveExpensesAndReanalyzeProvider($request, $analysis, true);
+    }
 
-        abort_if(
-            (int) $batch->company_id !== (int) $companyId,
-            403,
-            'Você não tem permissão para acessar esta análise.'
-        );
+    private function saveExpensesAndReanalyzeProvider(\App\Http\Requests\ReanalyzeProviderExpensesRequest $request, InsuranceAnalysis $analysis, bool $admin): JsonResponse
+    {
+        try {
+            $this->leadReanalysisService->reanalyzeProviderExpenses(
+                $analysis, $request->validated(), $admin ? 'admin' : 'imobiliaria',
+                $admin ? Auth::guard('admin')->user() : null,
+            );
 
-        $company = Imobiliaria::findOrFail($companyId);
+            return response()->json(['message' => 'Nova cotação solicitada para esta companhia.', 'analysis_id' => $analysis->id], 202);
+        } catch (DomainException $exception) {
+            return response()->json(['message' => $exception->getMessage(), 'analysis_id' => $analysis->id], 422);
+        }
+    }
 
-        $batch->load([
-            'lead.despesas',
-            'lead.endereco',
-            'lead.conjuge',
-            'company',
-            'analyses.events',
-        ]);
+    public function index(): RedirectResponse
+    {
+        abort_if(! $this->currentCompanyId(), 403);
 
-        return view('insurance-analyses.dashboard-user.show', [
-            'company' => $company,
-            'batch' => $batch,
-        ]);
+        return redirect()->to(route('company.dashboard').'#leads-section');
+    }
+
+    public function show(InsuranceAnalysisBatch $batch): RedirectResponse
+    {
+        $lead = $batch->lead()->firstOrFail();
+        $this->authorizeCompanyLead($lead);
+
+        return redirect()->route('insurance-analyses.lead', ['lead' => $lead]);
+    }
+
+    public function showLead(Lead $lead): View
+    {
+        $this->authorizeCompanyLead($lead);
+
+        return $this->leadView($lead, 'company');
+    }
+
+    public function leadData(Lead $lead): InsuranceAnalysisLeadResource
+    {
+        $this->authorizeCompanyLead($lead);
+
+        return new InsuranceAnalysisLeadResource($this->analysisPageService->read($lead, 'company', Auth::guard('web')->user()));
     }
 
     /**
      * Retry técnico de uma análise pela imobiliária.
      */
-    public function retry(InsuranceAnalysis $analysis)
+    public function retry(InsuranceAnalysis $analysis): RedirectResponse
     {
-        $this->authorizeCompanyAccess($analysis);
+        $this->authorizeAnalysis($analysis, 'web', 'requestAnalysis');
 
         try {
             $this->leadReanalysisService->startTechnicalRetry(
@@ -176,9 +128,9 @@ class InsuranceAnalysisController extends Controller
     /**
      * Reanálise por companhia solicitada pela imobiliária.
      */
-    public function providerReanalysis(Request $request, InsuranceAnalysis $analysis)
+    public function providerReanalysis(Request $request, InsuranceAnalysis $analysis): RedirectResponse
     {
-        $this->authorizeCompanyAccess($analysis);
+        $this->authorizeAnalysis($analysis, 'web', 'reanalyzeWithChanges');
 
         return $this->startProviderReanalysisFromLeadUpdate(
             request: $request,
@@ -190,9 +142,9 @@ class InsuranceAnalysisController extends Controller
     /**
      * Sincroniza o status de uma análise específica com a companhia.
      */
-    public function syncStatus(InsuranceAnalysis $analysis)
+    public function syncStatus(InsuranceAnalysis $analysis): RedirectResponse
     {
-        $this->authorizeCompanyAccess($analysis);
+        $this->authorizeAnalysis($analysis, 'web', 'viewAnalyses');
 
         return $this->syncAnalysisStatus(
             analysis: $analysis,
@@ -201,152 +153,75 @@ class InsuranceAnalysisController extends Controller
     }
 
     /**
-     * Lista todos os lotes de análises para o admin/corretor.
+     * Baixa a carta de recusa de uma companhia (pacote com ao menos uma aprovação).
      */
-    public function adminIndex(Request $request)
+    public function refusalLetter(InsuranceAnalysis $analysis, InsuranceQuote $quote, RefusalLetterDownloadService $letters): Response|RedirectResponse
     {
-        $selectedCompany = $request->query('company_id');
-        $selectedStatus = $request->query('status');
-        $search = trim((string) $request->query('search'));
+        $this->authorizeAnalysis($analysis, 'web', 'viewAnalyses');
 
-        $imobiliarias = Imobiliaria::query()
-            ->orderBy('name')
-            ->get();
+        return $this->downloadRefusalLetter($analysis, $quote, $letters, 'insurance-analyses.lead');
+    }
 
-        $batchesQuery = InsuranceAnalysisBatch::with([
-            'lead.despesas',
-            'lead.endereco',
-            'lead.conjuge',
-            'company',
-            'analyses.events',
-        ]);
+    public function adminRefusalLetter(InsuranceAnalysis $analysis, InsuranceQuote $quote, RefusalLetterDownloadService $letters): Response|RedirectResponse
+    {
+        $this->authorizeAnalysis($analysis, 'admin', 'viewAnalyses');
 
-        if (filled($selectedCompany)) {
-            $batchesQuery->where('company_id', $selectedCompany);
-        }
-
-        if (filled($selectedStatus)) {
-            $batchesQuery->where('status', $selectedStatus);
-        }
-
-        if (filled($search)) {
-            $batchesQuery->where(function ($query) use ($search) {
-                $query->whereHas('lead', function ($leadQuery) use ($search) {
-                    $leadQuery
-                        ->where('nome', 'like', "%{$search}%")
-                        ->orWhere('email', 'like', "%{$search}%")
-                        ->orWhere('cpf', 'like', "%{$search}%");
-                })
-                    ->orWhereHas('company', function ($companyQuery) use ($search) {
-                        $companyQuery
-                            ->where('name', 'like', "%{$search}%")
-                            ->orWhere('nome', 'like', "%{$search}%")
-                            ->orWhere('cnpj', 'like', "%{$search}%");
-                    })
-                    ->orWhereHas('analyses', function ($analysisQuery) use ($search) {
-                        $analysisQuery
-                            ->where('provider', 'like', "%{$search}%")
-                            ->orWhere('quote_id', 'like', "%{$search}%")
-                            ->orWhere('quote_number', 'like', "%{$search}%")
-                            ->orWhere('product_key', 'like', "%{$search}%");
-                    });
-            });
-        }
-
-        $statsQuery = InsuranceAnalysisBatch::query();
-
-        if (filled($selectedCompany)) {
-            $statsQuery->where('company_id', $selectedCompany);
-        }
-
-        $analysisStatsQuery = InsuranceAnalysis::query();
-
-        if (filled($selectedCompany)) {
-            $analysisStatsQuery->where('company_id', $selectedCompany);
-        }
-
-        $dashboardStats = [
-            'totalBatches' => (clone $statsQuery)->count(),
-
-            'runningBatches' => (clone $statsQuery)
-                ->whereIn('status', ['pending', 'running', 'processing'])
-                ->count(),
-
-            'finishedBatches' => (clone $statsQuery)
-                ->whereIn('status', ['done', 'completed', 'completed_with_errors', 'finished'])
-                ->count(),
-
-            'failedBatches' => (clone $statsQuery)
-                ->whereIn('status', ['failed', 'error', 'completed_with_errors'])
-                ->count(),
-
-            'approvedAnalyses' => (clone $analysisStatsQuery)
-                ->whereIn('status', ['approved', 'Approved', 'quoted'])
-                ->count(),
-
-            'rejectedAnalyses' => (clone $analysisStatsQuery)
-                ->whereIn('status', ['rejected', 'refused', 'denied', 'Denied', 'Refused'])
-                ->count(),
-        ];
-
-        $inProgressAnalysesQuery = InsuranceAnalysis::with([
-            'lead',
-            'company',
-            'events',
-        ])
-            ->whereIn('status', ['pending', 'processing', 'queued', 'running']);
-
-        if (filled($selectedCompany)) {
-            $inProgressAnalysesQuery->where('company_id', $selectedCompany);
-        }
-
-        $inProgressAnalyses = $inProgressAnalysesQuery
-            ->latest('updated_at')
-            ->limit(6)
-            ->get();
-
-        $batches = $batchesQuery
-            ->latest()
-            ->paginate(10)
-            ->withQueryString();
-
-        return view('insurance-analyses.dashboard-admin.index', [
-            'batches' => $batches,
-            'imobiliarias' => $imobiliarias,
-            'inProgressAnalyses' => $inProgressAnalyses,
-            'dashboardStats' => $dashboardStats,
-            'selectedCompany' => $selectedCompany,
-            'selectedStatus' => $selectedStatus,
-            'search' => $search,
-        ]);
+        return $this->downloadRefusalLetter($analysis, $quote, $letters, 'admin.insurance-analyses.lead');
     }
 
     /**
-     * Mostra o detalhe de qualquer lote para o admin/corretor.
+     * Baixa o PDF da cotação de uma companhia aprovada (cotação exibida no card).
      */
-    public function adminShow(InsuranceAnalysisBatch $batch)
+    public function quotePdf(InsuranceAnalysis $analysis, InsuranceQuote $quote, QuotePdfDownloadService $pdfs): Response|RedirectResponse
+    {
+        $this->authorizeAnalysis($analysis, 'web', 'viewAnalyses');
+
+        return $this->downloadQuotePdf($analysis, $quote, $pdfs, 'insurance-analyses.lead');
+    }
+
+    public function adminQuotePdf(InsuranceAnalysis $analysis, InsuranceQuote $quote, QuotePdfDownloadService $pdfs): Response|RedirectResponse
+    {
+        $this->authorizeAnalysis($analysis, 'admin', 'viewAnalyses');
+
+        return $this->downloadQuotePdf($analysis, $quote, $pdfs, 'admin.insurance-analyses.lead');
+    }
+
+    public function adminIndex(): RedirectResponse
     {
         $this->authorizeAdminAbility('view-analyses');
 
-        $batch->load([
-            'lead.despesas',
-            'lead.endereco',
-            'lead.conjuge',
-            'company',
-            'analyses.events',
-        ]);
+        return redirect()->to(route('Dashboard-Admin').'#leads-section');
+    }
 
-        return view('insurance-analyses.dashboard-admin.show', [
-            'batch' => $batch,
-        ]);
+    public function adminShow(InsuranceAnalysisBatch $batch): RedirectResponse
+    {
+        $this->authorizeAdminAbility('view-analyses');
+        $lead = $batch->lead()->firstOrFail();
+        Gate::forUser(Auth::guard('admin')->user())->authorize('viewAnalyses', $lead);
+
+        return redirect()->route('admin.insurance-analyses.lead', ['lead' => $lead]);
+    }
+
+    public function adminShowLead(Lead $lead): View
+    {
+        Gate::forUser(Auth::guard('admin')->user())->authorize('viewAnalyses', $lead);
+
+        return $this->leadView($lead, 'admin');
+    }
+
+    public function adminLeadData(Lead $lead): InsuranceAnalysisLeadResource
+    {
+        Gate::forUser(Auth::guard('admin')->user())->authorize('viewAnalyses', $lead);
+
+        return new InsuranceAnalysisLeadResource($this->analysisPageService->read($lead, 'admin', Auth::guard('admin')->user()));
     }
 
     /**
      * Retry técnico de uma análise pelo painel admin.
      */
-    public function adminRetry(InsuranceAnalysis $analysis)
+    public function adminRetry(InsuranceAnalysis $analysis): RedirectResponse
     {
-        $this->authorizeAdminAbility('create-analysis');
+        $this->authorizeAnalysis($analysis, 'admin', 'requestAnalysis');
 
         try {
             $this->leadReanalysisService->startTechnicalRetry(
@@ -366,9 +241,9 @@ class InsuranceAnalysisController extends Controller
     /**
      * Reanálise por companhia solicitada pelo admin/corretor.
      */
-    public function adminProviderReanalysis(Request $request, InsuranceAnalysis $analysis)
+    public function adminProviderReanalysis(Request $request, InsuranceAnalysis $analysis): RedirectResponse
     {
-        $this->authorizeAdminAbility('create-analysis');
+        $this->authorizeAnalysis($analysis, 'admin', 'reanalyzeWithChanges');
 
         return $this->startProviderReanalysisFromLeadUpdate(
             request: $request,
@@ -380,14 +255,67 @@ class InsuranceAnalysisController extends Controller
     /**
      * Sincroniza o status de uma análise pelo painel admin.
      */
-    public function adminSyncStatus(InsuranceAnalysis $analysis)
+    public function adminSyncStatus(InsuranceAnalysis $analysis): RedirectResponse
     {
-        $this->authorizeAdminAbility('view-analyses');
+        $this->authorizeAnalysis($analysis, 'admin', 'viewAnalyses');
 
         return $this->syncAnalysisStatus(
             analysis: $analysis,
             requestedBy: 'admin'
         );
+    }
+
+    private function downloadRefusalLetter(InsuranceAnalysis $analysis, InsuranceQuote $quote, RefusalLetterDownloadService $letters, string $pageRoute): Response|RedirectResponse
+    {
+        try {
+            $letter = $letters->download($analysis, $quote);
+        } catch (RefusalLetterUnavailable) {
+            abort(404);
+        } catch (RuntimeException|LockTimeoutException|InsuranceProviderDisabled $exception) {
+            // Só a classe e a mensagem já sanitizada; nunca o corpo da companhia.
+            Log::warning('Carta de recusa indisponível para download.', [
+                'analysis_id' => $analysis->id, 'quote_id' => $quote->id,
+                'provider' => $analysis->provider, 'error' => $exception::class,
+            ]);
+
+            return redirect()->route($pageRoute, $analysis->lead_id)
+                ->with('error', 'A companhia não disponibilizou a carta de recusa agora. Tente novamente em alguns minutos.');
+        }
+
+        return $this->pdfResponse($letter['contents'], $letter['name']);
+    }
+
+    private function downloadQuotePdf(InsuranceAnalysis $analysis, InsuranceQuote $quote, QuotePdfDownloadService $pdfs, string $pageRoute): Response|RedirectResponse
+    {
+        // A Pottencial pode levar perto de 1 minuto para gerar o PDF.
+        @set_time_limit(120);
+        try {
+            $pdf = $pdfs->download($analysis, $quote);
+        } catch (QuotePdfUnavailable) {
+            abort(404);
+        } catch (RuntimeException|LockTimeoutException|InsuranceProviderDisabled $exception) {
+            // Só a classe; nunca o corpo da companhia.
+            Log::warning('PDF da cotação indisponível para download.', [
+                'analysis_id' => $analysis->id, 'quote_id' => $quote->id,
+                'provider' => $analysis->provider, 'error' => $exception::class,
+            ]);
+
+            return redirect()->route($pageRoute, $analysis->lead_id)
+                ->with('error', 'Não foi possível obter o documento, tente novamente.');
+        }
+
+        return $this->pdfResponse($pdf['contents'], $pdf['name']);
+    }
+
+    private function pdfResponse(string $contents, string $name): Response
+    {
+        return response($contents, 200, [
+            'Content-Type' => 'application/pdf',
+            'Content-Disposition' => HeaderUtils::makeDisposition(HeaderUtils::DISPOSITION_ATTACHMENT, $name),
+            'Content-Length' => (string) strlen($contents),
+            'Cache-Control' => 'private, no-store, max-age=0',
+            'X-Content-Type-Options' => 'nosniff',
+        ]);
     }
 
     /**
@@ -397,7 +325,7 @@ class InsuranceAnalysisController extends Controller
         Request $request,
         InsuranceAnalysis $analysis,
         string $requestedBy
-    ) {
+    ): RedirectResponse {
         $analysis->loadMissing([
             'lead.endereco',
             'lead.despesas',
@@ -413,16 +341,18 @@ class InsuranceAnalysisController extends Controller
             );
         }
 
-        $data = $this->validateProviderReanalysisRequest($request, $analysis);
-        $options = $this->reanalysisOptionsForProvider($analysis, $data);
+        $data = $this->validateProviderReanalysisRequest($request);
 
         try {
+            // Antes de salvar qualquer dado: Pottencial e Too não aceitam reanálise.
+            $this->leadReanalysisService->ensureReanalysisAllowed($analysis);
+
             $corretor = $requestedBy === 'admin'
                 ? Auth::guard('admin')->user()
                 : null;
 
             $updateResult = $this->leadReanalysisService
-                ->updateLeadDataAndMaybeUnlock(
+                ->updateLeadData(
                     lead: $analysis->lead,
                     data: $data,
                     corretor: $corretor instanceof Corretor
@@ -447,7 +377,6 @@ class InsuranceAnalysisController extends Controller
             $this->leadReanalysisService->startProviderReanalysis(
                 analysis: $analysis,
                 requestedBy: $requestedBy,
-                options: $options
             );
 
             return back()->with(
@@ -464,23 +393,29 @@ class InsuranceAnalysisController extends Controller
      */
     private function currentCompanyId(): ?int
     {
-        return auth()->user()?->company_id;
+        return Auth::guard('web')->user()?->company_id;
+    }
+
+    private function authorizeCompanyLead(Lead $lead): void
+    {
+        Gate::forUser(Auth::guard('web')->user())->authorize('viewAnalyses', $lead);
+    }
+
+    private function leadView(Lead $lead, string $viewerType): View
+    {
+        return view('insurance-analyses.index', $this->analysisPageService->read(
+            $lead, $viewerType, Auth::guard($viewerType === 'admin' ? 'admin' : 'web')->user(),
+        ));
     }
 
     /**
      * Protege ações feitas pela imobiliária cadastrada.
      */
-    private function authorizeCompanyAccess(InsuranceAnalysis $analysis): void
+    private function authorizeAnalysis(InsuranceAnalysis $analysis, string $guard, string $ability): void
     {
-        $companyId = $this->currentCompanyId();
-
-        abort_if(! $companyId, 403, 'Empresa não identificada.');
-
-        abort_if(
-            (int) $analysis->company_id !== (int) $companyId,
-            403,
-            'Você não tem permissão para acessar essa análise.'
-        );
+        $lead = $analysis->lead()->firstOrFail();
+        Gate::forUser(Auth::guard($guard)->user())->authorize($ability, $lead);
+        $analysis->setRelation('lead', $lead);
     }
 
     /**
@@ -500,30 +435,11 @@ class InsuranceAnalysisController extends Controller
     }
 
     /**
-     * Monta opções específicas de reanálise por provider.
-     */
-    private function reanalysisOptionsForProvider(InsuranceAnalysis $analysis, array $data): array
-    {
-        if (! $analysis->isTooProvider()) {
-            return [];
-        }
-
-        $reason = (int) ($data['too_reanalysis_reason'] ?? 10);
-
-        return [
-            'motivosReanalise' => [$reason],
-            'observacoes' => filled($data['too_reanalysis_observations'] ?? null)
-                ? $data['too_reanalysis_observations']
-                : 'Reanálise solicitada após alteração dos dados do lead.',
-        ];
-    }
-
-    /**
      * Valida dados alteráveis na reanálise por companhia.
      */
-    private function validateProviderReanalysisRequest(Request $request, InsuranceAnalysis $analysis): array
+    private function validateProviderReanalysisRequest(Request $request): array
     {
-        $data = $request->validate([
+        return $request->validate([
             'nome' => ['nullable', 'string', 'max:255'],
             'email' => ['nullable', 'email', 'max:255'],
             'tel' => ['nullable', 'string', 'max:30'],
@@ -547,35 +463,19 @@ class InsuranceAnalysisController extends Controller
             'logradouro' => ['nullable', 'string', 'max:255'],
             'numero' => ['nullable', 'string', 'max:30'],
             'complemento' => ['nullable', 'string', 'max:255'],
-
-            'too_reanalysis_reason' => ['nullable', 'integer', 'between:1,10'],
-            'too_reanalysis_observations' => ['nullable', 'string', 'max:1000'],
         ]);
-
-        if ($analysis->isTooProvider()) {
-            $reason = (int) ($data['too_reanalysis_reason'] ?? 10);
-            $observations = $data['too_reanalysis_observations'] ?? null;
-
-            if (in_array($reason, [3, 7, 10], true) && blank($observations)) {
-                throw ValidationException::withMessages([
-                    'too_reanalysis_observations' => 'Informe as observações para este motivo de reanálise da Too.',
-                ]);
-            }
-        }
-
-        return $data;
     }
 
     /**
      * Sincronização manual de status, usada por imobiliária e admin.
      */
-    private function syncAnalysisStatus(InsuranceAnalysis $analysis, string $requestedBy)
+    private function syncAnalysisStatus(InsuranceAnalysis $analysis, string $requestedBy): RedirectResponse
     {
-        $responsePayload = $analysis->response_payload ?? [];
-
-        if (is_string($responsePayload)) {
-            $responsePayload = json_decode($responsePayload, true) ?: [];
+        if (! \App\Services\Insurance\Providers\InsuranceProviderResolver::providerEnabled((string) $analysis->provider)) {
+            return back()->with('error', 'Esta companhia está desativada no momento. O resultado anterior permanece apenas para consulta.');
         }
+
+        $responsePayload = $analysis->providerResponsePayload();
 
         $isToo = mb_strtolower((string) $analysis->provider) === 'too';
         $normalizedStatus = mb_strtolower((string) $analysis->status);
@@ -599,12 +499,15 @@ class InsuranceAnalysisController extends Controller
         $canSyncByQuote = ! $isToo && filled($analysis->quote_id);
 
         $canSyncTooManually = $isToo
-            && filled($analysis->proposal_id)
+            && filled($analysis->tooNumeroProposta())
             && $tooAutoStopped
             && $tooManualSyncAvailable
             && ! in_array($normalizedStatus, $finalStatuses, true);
 
-        if (! $canSyncByQuote && ! $canSyncTooManually) {
+        $canSyncScenarios = $analysis->currentProviderRun !== null
+            && ! \App\Services\Insurance\ProviderAnalysisStatus::isTerminal($analysis->status);
+
+        if (! $canSyncByQuote && ! $canSyncTooManually && ! $canSyncScenarios) {
             return back()->with(
                 'error',
                 'Essa análise ainda não está disponível para sincronização manual.'
@@ -612,6 +515,12 @@ class InsuranceAnalysisController extends Controller
         }
 
         $isAdmin = $requestedBy === 'admin';
+
+        $attempt = $analysis->currentAttemptContext();
+
+        if ($attempt === null) {
+            return back()->with('error', 'Não foi possível identificar a rodada desta análise para consultar o status.');
+        }
 
         $analysis->events()->create([
             'event_type' => $canSyncTooManually ? 'too_manual_sync_requested' : 'sync_requested',
@@ -624,6 +533,8 @@ class InsuranceAnalysisController extends Controller
                     ? 'Sincronização de status solicitada pelo admin/corretor.'
                     : 'Sincronização de status solicitada pela imobiliária.'),
             'payload' => [
+                'attempt_id' => $attempt['attempt_id'],
+                'is_reanalysis' => $attempt['is_reanalysis'],
                 'requested_by' => $requestedBy,
                 'requested_at' => now()->toDateTimeString(),
                 'provider' => $analysis->provider,
@@ -632,7 +543,11 @@ class InsuranceAnalysisController extends Controller
             ],
         ]);
 
-        SyncProviderAnalysisStatusJob::dispatch($analysis->id);
+        SyncProviderAnalysisStatusJob::dispatch(
+            analysisId: $analysis->id,
+            attemptId: $attempt['attempt_id'],
+            isReanalysis: $attempt['is_reanalysis'],
+        );
 
         return back()->with(
             'success',

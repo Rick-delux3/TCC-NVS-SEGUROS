@@ -1,11 +1,16 @@
 @extends('layout-inicial.app')
 
 @section('content')
+{{-- Solicita o link de redefinição; status e erros vêm da sessão/validação do Laravel. --}}
 <div class="password-reset-page">
     <section class="password-reset-shell password-reset-shell--compact">
-        <aside class="password-reset-aside">
-            <img src="{{ asset('imgs/segure-chave-a-mao-ao-ar-livre.jpg') }}" alt="Recuperacao de senha">
-            <x-brand-logo class="auth-media-logo" />
+        <aside @class(['password-reset-aside', 'tcc-auth-logo-aside' => config('branding.active', 'tcc') === 'tcc'])>
+            @if (config('branding.active', 'tcc') === 'tcc')
+                <img src="{{ asset('imgs/Logo_NVS.png') }}" class="tcc-auth-background-logo" alt="" aria-hidden="true">
+            @else
+                <img src="{{ asset('imgs/segure-chave-a-mao-ao-ar-livre.jpg') }}" alt="Recuperacao de senha">
+                <x-brand-logo class="auth-media-logo" />
+            @endif
 
             <div class="password-reset-overlay">
                 <span class="client-badge">Acesso seguro</span>
@@ -42,6 +47,7 @@
                 </div>
             @enderror
 
+            {{-- A resposta do endpoint não deve revelar se o e-mail existe, evitando enumerar contas. --}}
             <form method="POST" action="{{ route('password.email') }}" class="password-reset-form">
                 @csrf
 

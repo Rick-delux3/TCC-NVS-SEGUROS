@@ -5,12 +5,14 @@ namespace App\Http\Controllers;
 use App\Events\DashboardActivityChanged;
 use App\Http\Requests\UpdateLeadResultTagRequest;
 use App\Jobs\ApplyManualLeadResultTagJob;
+use App\Jobs\RetryLeadLoversOutageJob;
 use App\Models\Corretor;
 use App\Models\CorretorActivityLog;
 use App\Models\Lead;
 use App\Models\LeadLoversTag;
-use App\Services\CorretorDashboardLeadQuery;
-use App\Services\LeadLoversTagOperationCoordinator;
+use App\Services\Dashboard\CorretorDashboardLeadQuery;
+use App\Services\LeadLovers\LeadLoversResultTagService;
+use App\Services\LeadLovers\LeadLoversTagOperationCoordinator;
 use App\Support\ManualLeadResultTags;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Facades\DB;
@@ -39,8 +41,9 @@ class AdminLeadTagController extends Controller
         }
 
         if (
-            $lead->leadlovers_status !== 'sent'
-            || $lead->sent_to_leadlovers_at === null
+            ! $lead->canRetryLeadLoversAfterEdit()
+            && ($lead->leadlovers_status !== 'sent'
+            || $lead->sent_to_leadlovers_at === null)
         ) {
             return back()->withErrors([
                 'result' => 'Este lead ainda não foi enviado para a LeadLovers.',
@@ -48,7 +51,7 @@ class AdminLeadTagController extends Controller
                 ->withInput();
         }
 
-        if ((int) $lead->leadlovers_lead_id <= 0) {
+        if (! $lead->canRetryLeadLoversAfterEdit() && (int) $lead->leadlovers_lead_id <= 0) {
             return back()->withErrors([
                 'result' => 'O lead não possui um ID remoto válido da LeadLovers.',
             ])->withInput();
@@ -143,11 +146,21 @@ class AdminLeadTagController extends Controller
             $result,
             $resultLabel,
             $selectedTagKey,
+            $resultTagCatalog,
             $selectedTag
         ): bool {
             $lockedLead = $this->dashboardLeadQuery->withResult(Lead::query())
                 ->lockForUpdate()
                 ->findOrFail($lead->id);
+
+            $deferRemoteTag = $lockedLead->canRetryLeadLoversAfterEdit();
+            if (! $deferRemoteTag && ($lockedLead->leadlovers_status !== 'sent'
+                || $lockedLead->sent_to_leadlovers_at === null
+                || (int) $lockedLead->leadlovers_lead_id <= 0)) {
+                throw \Illuminate\Validation\ValidationException::withMessages([
+                    'result' => 'Este lead ainda não foi enviado para a LeadLovers.',
+                ]);
+            }
 
             if (
                 $lockedLead->dashboard_result === $result
@@ -197,15 +210,27 @@ class AdminLeadTagController extends Controller
                     corretorId: $corretor->id,
                 );
 
-            ApplyManualLeadResultTagJob::dispatch(
-                $lockedLead->id,
-                $result,
-                $corretor->id,
-                $request->ip(),
-                $request->userAgent(),
-                $requestLog->id,
-                version: $syncState->version,
-            )->afterCommit();
+            if ($deferRemoteTag) {
+                $lockedLead->forceFill([
+                    'tags_originais' => app(LeadLoversResultTagService::class)->replaceLocalFinalTag(
+                        currentTagString: $lockedLead->tags_originais,
+                        catalog: $resultTagCatalog,
+                        selectedTag: $selectedTag,
+                    ),
+                    'updated_by_corretor_id' => $corretor->id,
+                ])->save();
+                RetryLeadLoversOutageJob::dispatch($lockedLead->id, afterEdit: true)->afterCommit();
+            } else {
+                ApplyManualLeadResultTagJob::dispatch(
+                    $lockedLead->id,
+                    $result,
+                    $corretor->id,
+                    $request->ip(),
+                    $request->userAgent(),
+                    $requestLog->id,
+                    version: $syncState->version,
+                )->afterCommit();
+            }
 
             DashboardActivityChanged::dispatch(
                 resource: 'lead',

@@ -2,13 +2,13 @@
 
 namespace App\Services\Insurance\Providers;
 
-use App\Models\InsuranceAnalysis;
-use App\Services\TooService;
+use App\Models\InsuranceExecution;
+use App\Services\Insurance\InsuranceAnalysisAttempt;
 use App\Services\Insurance\Payloads\TooRentalGuaranteePayloadBuilder;
+use App\Services\Insurance\TooService;
 use Illuminate\Support\Facades\Log;
-use App\Jobs\SyncTooAnalysisStatusJob;
 
-class TooInsuranceProvider implements InsuranceProviderInterface
+class TooInsuranceProvider implements CreatesInsuranceQuotes, InsuranceProviderInterface
 {
     public function __construct(
         private TooService $tooService,
@@ -20,49 +20,57 @@ class TooInsuranceProvider implements InsuranceProviderInterface
         return 'too';
     }
 
+    public function createQuote(InsuranceExecution $analysis): array
+    {
+        $this->ensureEnabled();
+        if ($analysis->status !== 'approved' || blank($analysis->tooNumeroFicha())) {
+            throw new \App\Exceptions\InvalidInsuranceAnalysisPayload(
+                'A cotação da Too exige uma análise aprovada com numeroFicha. Criar ficha e solicitar crédito são etapas anteriores, não executadas por este comando.'
+            );
+        }
+
+        return $this->tooService->requestQuote($this->payloadBuilder->buildQuotePayload($analysis, $analysis->tooNumeroFicha()));
+    }
+
     /**
      * Executa o fluxo inicial da Too:
      *
      * 1. Registra ficha/proposta.
      * 2. Envia para análise de crédito.
      * 3. Consulta status.
-     * 4. Se status 8, solicita cotação.
-     * 5. Se status 5 ou 16, mantém em análise/manual_review.
+     * 4. Se status 8 ou 16, solicita cotação.
+     * 5. Se status 5, mantém em análise.
      */
-    public function requestAnalysis(InsuranceAnalysis $analysis, string $attemptId): array
+    public function requestAnalysis(InsuranceExecution $analysis, string $attemptId): array
     {
         $this->ensureEnabled();
+        $analysis->executionAttemptId = $attemptId;
+        InsuranceAnalysisAttempt::assertCurrent($analysis, $analysis->executionAttemptId);
 
         $this->loadTooRelations($analysis);
 
         $lead = $analysis->lead;
 
-        if (!$lead) {
+        if (! $lead) {
             return $this->failResult(
                 message: 'Lead não encontrado para análise na Too.',
                 step: 'load_lead'
             );
         }
 
-        $cpf = $this->onlyNumbers($lead->cpf);
+        $cpf = $lead->rentalApplicantCpf();
 
-        if (!$cpf) {
+        if (! $cpf) {
             return $this->failResult(
                 message: 'CPF do lead não encontrado para análise na Too.',
                 step: 'validate_cpf'
             );
         }
 
-        if (!$lead->canBeSentToToo()) {
-            return $this->successResult(
-                status: 'UnderAnalysis',
-                quoteId: null,
-                premiumAmount: null,
-                responses: [],
-                extra: [
-                    'provider_original_status' => 'skipped',
-                    'message' => 'Lead não enviado para Too: tipo_solicitante ou CPF incompatível com o fluxo da Too.',
-                ]
+        if (! $lead->canBeSentToToo()) {
+            return $this->failResult(
+                message: 'CPF do pretendente/responsável ou finalidade da locação inválidos para a Too.',
+                step: 'validate_eligibility',
             );
         }
 
@@ -71,90 +79,108 @@ class TooInsuranceProvider implements InsuranceProviderInterface
         | 1. Registra ficha/proposta
         |--------------------------------------------------------------------------
         */
-        $fichaPayload = $this->payloadBuilder->buildFichaPayload($analysis);
+        $saved = $analysis->providerResponsePayload();
+        $resume = ($saved['too_analysis_attempt_id'] ?? null) === $attemptId
+            && filled($analysis->tooNumeroProposta()) && filled($analysis->tooNumeroFicha());
+        if ($resume) {
+            $fichaResponse = $saved['ficha'] ?? [];
+            $numeroProposta = $analysis->tooNumeroProposta();
+            $numeroFicha = $analysis->tooNumeroFicha();
+        } else {
+            $fichaPayload = $this->payloadBuilder->buildFichaPayload($analysis);
 
-        $analysis->update([
-            'request_payload' => [
-                'provider' => 'too',
-                'step' => 'ficha',
-                'ficha_payload' => $fichaPayload,
-            ],
-        ]);
+            $analysis->updateForAttempt([
+                'request_payload' => [
+                    'provider' => 'too',
+                    'step' => 'ficha',
+                    'ficha_payload' => $fichaPayload,
+                ],
+            ]);
 
-        $fichaResponse = $this->tooService->registerProposalFicha($fichaPayload);
+            $fichaResponse = $this->tooService->registerProposalFicha($fichaPayload);
 
-        if (!$this->responseWasSuccessful($fichaResponse)) {
-            return $this->failResult(
-                message: 'Erro ao registrar ficha/proposta na Too.',
-                step: 'register_ficha',
-                responses: [
+            if (! $this->responseWasSuccessful($fichaResponse)) {
+                return $this->failResult(
+                    message: 'Erro ao registrar ficha/proposta na Too.',
+                    step: 'register_ficha',
+                    responses: [
+                        'ficha' => $fichaResponse,
+                    ]
+                );
+            }
+
+            $fichaData = $fichaResponse['response'] ?? [];
+
+            $numeroProposta = $this->extractFirstValue($fichaData, [
+                'numeroProposta',
+                'NumeroProposta',
+                'numero_proposta',
+                'proposalNumber',
+                'proposal_number',
+                'proposta',
+            ]);
+
+            $numeroFicha = $this->extractFirstValue($fichaData, [
+                'numeroFicha',
+                'NumeroFicha',
+                'numero_ficha',
+                'ficha',
+                'fichaId',
+                'idFicha',
+            ]);
+
+            /*
+             * Em homologação, a Too pode retornar apenas numeroFicha.
+             * Nesse fluxo, usamos o mesmo número como proposta/ficha.
+             */
+            $numeroProposta = $numeroProposta ?: $numeroFicha;
+            $numeroFicha = $numeroFicha ?: $numeroProposta;
+
+            if (! $numeroProposta || ! $numeroFicha) {
+                return $this->failResult(
+                    message: 'A Too registrou a ficha, mas não retornou numeroProposta/numeroFicha identificável.',
+                    step: 'extract_ficha_numbers',
+                    responses: [
+                        'ficha' => $fichaResponse,
+                    ]
+                );
+            }
+
+            $analysis->updateForAttempt([
+                'proposal_id' => (string) $numeroProposta,
+                'response_payload' => [
+                    'provider' => 'too',
                     'ficha' => $fichaResponse,
-                ]
-            );
+                    'numeroProposta' => $numeroProposta,
+                    'numeroFicha' => $numeroFicha,
+                    'too_analysis_attempt_id' => $attemptId,
+                    'too_is_reanalysis' => false,
+                ],
+
+            ]);
+
         }
-
-        $fichaData = $fichaResponse['response'] ?? [];
-
-        $numeroProposta = $this->extractFirstValue($fichaData, [
-            'numeroProposta',
-            'NumeroProposta',
-            'numero_proposta',
-            'proposalNumber',
-            'proposal_number',
-            'proposta',
-        ]);
-
-        $numeroFicha = $this->extractFirstValue($fichaData, [
-            'numeroFicha',
-            'NumeroFicha',
-            'numero_ficha',
-            'ficha',
-            'fichaId',
-            'idFicha',
-        ]);
-
-        /*
-         * Em homologação, a Too pode retornar apenas numeroFicha.
-         * Nesse fluxo, usamos o mesmo número como proposta/ficha.
-         */
-        $numeroProposta = $numeroProposta ?: $numeroFicha;
-        $numeroFicha = $numeroFicha ?: $numeroProposta;
-
-        if (!$numeroProposta || !$numeroFicha) {
-            return $this->failResult(
-                message: 'A Too registrou a ficha, mas não retornou numeroProposta/numeroFicha identificável.',
-                step: 'extract_ficha_numbers',
-                responses: [
-                    'ficha' => $fichaResponse,
-                ]
-            );
-        }
-
-        $analysis->update([
-            'proposal_id' => (string) $numeroProposta,
-            'response_payload' => [
-                'provider' => 'too',
-                'ficha' => $fichaResponse,
-                'numeroProposta' => $numeroProposta,
-                'numeroFicha' => $numeroFicha,
-                'too_analysis_attempt_id' => $attemptId,
-                'too_is_reanalysis' => false,
-            ],
-
-
-        ]);
 
         /*
         |--------------------------------------------------------------------------
         | 2. Envia para análise de crédito
         |--------------------------------------------------------------------------
         */
-        $creditResponse = $this->tooService->submitCreditAnalysis(
-            cpf: $cpf,
-            numeroProposta: $numeroProposta
-        );
+        $creditResponse = $saved['credit'] ?? [];
+        if (! $resume || ! $this->responseWasSuccessful($creditResponse)) {
+            InsuranceAnalysisAttempt::assertCurrent($analysis, $attemptId);
+            $creditResponse = $this->tooService->submitCreditAnalysis(
+                cpf: $cpf,
+                numeroProposta: $numeroProposta
+            );
+            if ($this->responseWasSuccessful($creditResponse)) {
+                $analysis->updateForAttempt([
+                    'response_payload' => array_merge($analysis->providerResponsePayload(), ['credit' => $creditResponse]),
+                ]);
+            }
+        }
 
-        if (!$this->responseWasSuccessful($creditResponse)) {
+        if (! $this->responseWasSuccessful($creditResponse)) {
             return $this->failResult(
                 message: 'Erro ao enviar ficha para análise de crédito na Too.',
                 step: 'submit_credit_analysis',
@@ -174,12 +200,13 @@ class TooInsuranceProvider implements InsuranceProviderInterface
         | 3. Consulta status da proposta
         |--------------------------------------------------------------------------
         */
+        InsuranceAnalysisAttempt::assertCurrent($analysis, $analysis->executionAttemptId);
         $statusResponse = $this->tooService->getProposalStatus(
             cpf: $cpf,
             numeroProposta: $numeroProposta
         );
 
-        if (!$this->responseWasSuccessful($statusResponse)) {
+        if (! $this->responseWasSuccessful($statusResponse)) {
             return $this->failResult(
                 message: 'Erro ao consultar status da proposta na Too.',
                 step: 'get_proposal_status',
@@ -209,247 +236,30 @@ class TooInsuranceProvider implements InsuranceProviderInterface
                 'numeroProposta' => $numeroProposta,
                 'numeroFicha' => $numeroFicha,
             ],
-            scheduleNextCheck: true,
             attemptId: $attemptId,
             isReanalysis: false
         );
     }
 
-    public function requestReanalysis(
-        InsuranceAnalysis $analysis,
-        string $attemptId,
-        array $options = [],
+    public function getStatus(
+        InsuranceExecution $analysis
     ): array {
         $this->ensureEnabled();
-
+        $analysis->executionAttemptId ??= $analysis->currentAttemptContext()['attempt_id'] ?? null;
+        InsuranceAnalysisAttempt::assertCurrent($analysis, $analysis->executionAttemptId);
         $this->loadTooRelations($analysis);
 
         $lead = $analysis->lead;
 
-        if(!$lead) {
-            return $this->failResult(
-                message: 'Lead não encontrado para reanálise na Too',
-                step: 'too_reanalysis_load_lead'
-            );
-        }
+        $cpf = $lead?->rentalApplicantCpf() ?? '';
 
-        $cpf = $this->onlyNumbers($lead->cpf);
-
-        if(!$cpf){
-            return $this->failResult(
-                message: 'CPF do lead não encontrado para reanálise na Too.',
-                step: 'too_reanalysis_validate_cpf'
-            );
-        }
-
+        $currentPayload = $analysis->providerResponsePayload();
         $numeroProposta = $analysis->tooNumeroProposta();
         $numeroFicha = $analysis->tooNumeroFicha();
 
-        if (!$numeroProposta || !$numeroFicha) {
-            return $this->failResult(
-                message: 'Número da proposta/ficha ausente para reanálise na Too.',
-                step: 'too_reanalysis_missing_numbers',
-                extra: [
-                    'proposal_id' => $analysis->proposal_id,
-                    'numeroProposta' => $numeroProposta,
-                    'numeroFicha' => $numeroFicha,
-                ]
-            );
-        }
-
-        $statusBeforeResponse = $this->tooService->getProposalStatus(
-            cpf: $cpf,
-            numeroProposta: $numeroProposta
-        );
-
-        if (!$this->responseWasSuccessful($statusBeforeResponse)) {
-            return $this->failResult(
-                message: 'Erro ao consultar status antes da reanálise na Too.',
-                step: 'too_reanalysis_status_before',
-                responses: [
-                    'status_before' => $statusBeforeResponse,
-                ]
-            );
-        }
-
-        $statusBeforeInfo = $this->tooCreditDecision($statusBeforeResponse['response'] ?? []);
-        $statusCode = $statusBeforeInfo['status_code'];
-        $blockedStatus = [9, 10, 12];
-
-        if ($statusCode === null || in_array($statusCode, $blockedStatus, true)) {
-            return $this->failResult(
-                message: 'A proposta Too não está em status permitido para reanálise.',
-                step: 'too_reanalysis_status_not_allowed',
-                responses: [
-                    'status_before' => $statusBeforeResponse,
-                ],
-                extra: [
-                    'status_code' => $statusCode,
-                    'status_description' => $statusBeforeInfo['status_description'],
-                    'bloked_statuses' => $blockedStatus,
-                ]
-            );
-        }
-
-        $basicDataPayload = $this->payloadBuilder->buildBasicDataPayload($analysis);
-
-        $updateBasicDataResponse = $this->tooService->updateProposalBasicData(
-            numeroFicha: $numeroFicha,
-            payload: $basicDataPayload
-        );
-
-        if (!$this->responseWasSuccessful($updateBasicDataResponse)) {
-            return $this->failResult(
-                message: 'Erro ao atualizar dados básicos da ficha na Too.',
-                step: 'too_reanalysis_update_basic_data',
-                responses: [
-                    'status_before' => $statusBeforeResponse,
-                    'update_basic_data' => $updateBasicDataResponse,
-                ],
-                extra: [
-                    'numeroProposta' => $numeroProposta,
-                    'numeroFicha' => $numeroFicha,
-                ]
-            );
-        }
-
-        $motivos = $options['motivosReanalise'] ?? [10];
-
-        $observacoes = $options['observacoes']
-            ?? 'Reanálise solicitada pelo sistema após alteração dos dados do lead.';
-
-        $reanalysisPayload = [
-            'motivosReanalise' => array_values(array_map('intval', $motivos)),
-            'observacoes' => $observacoes,
-        ];
-
-        $reanalysisResponse = $this->tooService->submitReanalysis(
-            cpf: $cpf,
-            numeroProposta: $numeroProposta,
-            payload: $reanalysisPayload
-        );
-
-        if (!$this->responseWasSuccessful($reanalysisResponse)) {
-            return $this->failResult(
-                message: 'Erro ao solicitar reanálise de crédito na Too.',
-                step: 'too_reanalysis_submit',
-                responses: [
-                    'status_before' => $statusBeforeResponse,
-                    'update_basic_data' => $updateBasicDataResponse,
-                    'reanalysis' => $reanalysisResponse,
-                ],
-                extra: [
-                    'numeroProposta' => $numeroProposta,
-                    'numeroFicha' => $numeroFicha,
-                    'reanalysis_payload' => $reanalysisPayload,
-                ]
-            );
-        }
-
-        $currentPayload = $analysis->response_payload ?? [];
-
-        if (is_string($currentPayload)) {
-            $currentPayload = json_decode($currentPayload, true) ?: [];
-        }
-
-        $analysis->forceFill([
-            'status' => 'processing',
-            'result' => null,
-            'provider_status' => 'Reanálise solicitada - aguardando processamento da Too',
-
-            'response_payload' => array_merge($currentPayload, [
-                'provider' => 'too',
-                'numeroProposta' => (string) $numeroProposta,
-                'numeroFicha' => (string) $numeroFicha,
-
-                'too_reanalysis_attempt_id' => $attemptId,
-                'too_is_reanalysis' => true,
-
-                'too_reanalysis_status_before' => $statusBeforeResponse,
-                'too_reanalysis_update_basic_data' => $updateBasicDataResponse,
-                'too_reanalysis_request' => $reanalysisResponse,
-                'too_reanalysis_payload' => $reanalysisPayload,
-
-                'too_status_check_stopped' => false,
-                'too_manual_sync_available' => false,
-                'too_reanalysis_requested_at' => now()->toDateTimeString(),
-            ]),
-
-            'error_message' => null,
-            'finished_at' => null,
-        ])->save();
-
-        SyncTooAnalysisStatusJob::dispatch(
-            analysisId: $analysis->id,
-            attemptId: $attemptId,
-            isReanalysis: true,
-            attemptNumber: 1
-        )->delay(
-            now()->addSeconds(
-                (int) config(
-                    'services.too.status_check_delay_seconds',
-                    30
-                )
-            )
-        );
-
-        return $this->successResult(
-            status: 'UnderAnalysis',
-            quoteId: null,
-            premiumAmount: null,
-            responses: [
-                'status_before' => $statusBeforeResponse,
-                'update_basic_data' => $updateBasicDataResponse,
-                'reanalysis' => $reanalysisResponse,
-            ],
-            extra: [
-                'attempt_id' => $attemptId,
-                'is_reanalysis' => true,
-                'numeroProposta' => $numeroProposta,
-                'numeroFicha' => $numeroFicha,
-                'reanalysis_payload' => $reanalysisPayload,
-                'provider_original_status' => 'ReanalysisRequested',
-                'provider_original_description' => 'Reanálise solicitada e aguardando processamento.',
-                'too_internal_decision' => 'UnderAnalysis',
-                'can_quote' => false,
-            ]
-        );
-    }
-
-    public function getStatus(
-        InsuranceAnalysis $analysis
-    ): array
-    {
-        $this->loadTooRelations($analysis);
-
-        $lead = $analysis->lead;
-
-        $cpf = $this->onlyNumbers($lead?->cpf);
-
-        $correntPayload = $analysis->response_payload ?? [];
-
-        if(is_string($correntPayload)) {
-            $currentPayload = json_decode(
-                $correntPayload,
-                true
-            ) ?: [];
-        }
-
-        if(!is_array($correntPayload)){
-            $currentPayload = [];
-        }
-
-        $numeroProposta = $analysis->tooNumeroProposta() 
-        ?? data_get($currentPayload, 'numeroProposta')
-        ?? $analysis->proposal_id;
-
-        $numeroFicha = $analysis->tooNumeroFicha()
-        ?? data_get($currentPayload, 'numeroFicha')
-        ?? $numeroProposta;
-
-        if(
+        if (
             ! $lead
-            || blank($cpf)
+            || preg_match('/^[0-9]{11}$/D', $cpf) !== 1
             || blank($numeroProposta)
         ) {
             return $this->failResult(
@@ -464,12 +274,13 @@ class TooInsuranceProvider implements InsuranceProviderInterface
             );
         }
 
+        InsuranceAnalysisAttempt::assertCurrent($analysis, $analysis->executionAttemptId);
         $statusResponse = $this->tooService->getProposalStatus(
             cpf: $cpf,
             numeroProposta: $numeroProposta
         );
 
-        if(! $this->responseWasSuccessful($statusResponse)){
+        if (! $this->responseWasSuccessful($statusResponse)) {
             return $this->failResult(
                 message: 'Erro ao consultar o status da proposta na Too.',
                 step: 'get_status',
@@ -520,11 +331,9 @@ class TooInsuranceProvider implements InsuranceProviderInterface
                 'numeroProposta' => $numeroProposta,
                 'numeroFicha' => $numeroFicha,
             ],
-            scheduleNextCheck: false,
             attemptId: $attemptId,
             isReanalysis: $isReanalysis
         );
-
 
     }
 
@@ -534,18 +343,17 @@ class TooInsuranceProvider implements InsuranceProviderInterface
      * requestAnalysis() e getStatus() passam por aqui.
      */
     private function handleStatusAndMaybeQuote(
-        InsuranceAnalysis $analysis,
+        InsuranceExecution $analysis,
         array $statusResponse,
         array $baseResponses,
         array $baseExtra = [],
-        bool $scheduleNextCheck = false,
         ?string $attemptId = null,
         bool $isReanalysis = false,
     ): array {
         $this->ensureEnabled();
 
-
         $statusData = $statusResponse['response'] ?? [];
+        InsuranceAnalysisAttempt::assertCurrent($analysis, $analysis->executionAttemptId);
         $statusInfo = $this->tooCreditDecision($statusData);
 
         $numeroFicha = $baseExtra['numeroFicha']
@@ -564,32 +372,16 @@ class TooInsuranceProvider implements InsuranceProviderInterface
          * Se ainda não pode cotar, apenas retorna o resultado da análise.
          *
          * Status 5  = Em análise de crédito
-         * Status 16 = Pré-aprovado, mas sem cotação por enquanto
          * Status 6/11/12/14/15 = recusado/cancelado/expirado
          */
-        if (!$statusInfo['can_quote']) {
-            $analysis->update([
+        if (! $statusInfo['can_quote']) {
+            $analysis->updateForAttempt([
                 'provider_status' => $statusInfo['status_description'] ?? $statusInfo['status_code'],
-                'response_payload' => array_merge($analysis->response_payload ?? [], [
+                'response_payload' => array_merge($analysis->providerResponsePayload(), [
                     'status_latest' => $statusResponse,
                     'too_status_info' => $statusInfo,
                 ]),
             ]);
-
-            if($scheduleNextCheck && $statusInfo['canonical'] === 'UnderAnalysis'){
-                if (blank($attemptId)) {
-                    throw new \LogicException(
-                        'attempt_id não informado para iniciar sincronização automática da Too.'
-                    );
-                }
-
-                SyncTooAnalysisStatusJob::dispatch(
-                    analysisId: $analysis->id,
-                    attemptId: $attemptId,
-                    isReanalysis: $isReanalysis,
-                    attemptNumber: 1
-                );
-            }
 
             return $this->successResult(
                 status: $this->statusForJob($statusInfo),
@@ -601,7 +393,7 @@ class TooInsuranceProvider implements InsuranceProviderInterface
         }
 
         /*
-         * Status 8 = Análise aprovada.
+         * Status 8 e 16 permitem solicitar cotação.
          * Agora sim solicitamos cotação.
          */
         return $this->requestQuoteAfterApprovedStatus(
@@ -623,17 +415,17 @@ class TooInsuranceProvider implements InsuranceProviderInterface
     }
 
     /**
-     * Solicita cotação depois que a Too retornar status 8.
+     * Solicita cotação depois que a Too retornar status 8 ou 16.
      */
     private function requestQuoteAfterApprovedStatus(
-        InsuranceAnalysis $analysis,
+        InsuranceExecution $analysis,
         string|int|null $numeroFicha,
         array $statusResponse,
         array $baseResponses,
         array $statusInfo,
         array $extra = []
     ): array {
-        if (!$numeroFicha) {
+        if (! $numeroFicha) {
             return $this->failResult(
                 message: 'Número da ficha ausente para solicitar cotação na Too.',
                 step: 'request_quote_missing_numero_ficha',
@@ -647,19 +439,30 @@ class TooInsuranceProvider implements InsuranceProviderInterface
             numeroFicha: $numeroFicha
         );
 
-        $analysis->update([
+        $analysis->updateForAttempt([
             'request_payload' => array_merge($analysis->request_payload ?? [], [
                 'quote_payload' => $quotePayload,
             ]),
         ]);
 
-        $quoteResponse = $this->tooService->requestQuote($quotePayload);
+        $savedQuote = data_get($analysis->providerResponsePayload(), 'quote_latest');
+        if ($analysis instanceof \App\Models\InsuranceQuote && filled($analysis->quote_id) && is_array($savedQuote)) {
+            $quoteResponse = $savedQuote;
+        } else {
+            if ($analysis instanceof \App\Models\InsuranceQuote) {
+                if (data_get($analysis->providerResponsePayload(), 'quote_creation_started')) {
+                    return $this->failResult('Resultado da criação anterior da cotação não confirmado. Verifique antes de repetir.', 'quote_creation_unknown');
+                }
+                $analysis->updateForAttempt(['response_payload' => array_merge($analysis->providerResponsePayload(), ['quote_creation_started' => true])]);
+            }
+            $quoteResponse = $this->tooService->requestQuote($quotePayload);
+        }
 
         $responses = array_merge($baseResponses, [
             'quote' => $quoteResponse,
         ]);
 
-        if (!$this->responseWasSuccessful($quoteResponse)) {
+        if (! $this->responseWasSuccessful($quoteResponse)) {
             return $this->failResult(
                 message: 'Status aprovado, mas houve erro ao solicitar cotação na Too.',
                 step: 'request_quote',
@@ -675,7 +478,7 @@ class TooInsuranceProvider implements InsuranceProviderInterface
         $paymentConditions = $this->extractPaymentConditions($quoteData);
         $coverages = $this->extractQuoteCoverages($quoteData);
 
-        $analysis->update([
+        $analysis->updateForAttempt([
             'quote_id' => $numeroCotacao ? (string) $numeroCotacao : $analysis->quote_id,
             'quote_number' => $numeroCotacao ? (string) $numeroCotacao : $analysis->quote_number,
             'premium_amount' => $premiumAmount ?? $analysis->premium_amount,
@@ -683,7 +486,7 @@ class TooInsuranceProvider implements InsuranceProviderInterface
             'available_plans' => $paymentConditions,
             'available_assistances' => $coverages,
             'provider_status' => $statusInfo['status_description'] ?? $statusInfo['status_code'],
-            'response_payload' => array_merge($analysis->response_payload ?? [], [
+            'response_payload' => array_merge($analysis->providerResponsePayload(), [
                 'status_latest' => $statusResponse,
                 'quote_latest' => $quoteResponse,
                 'too_status_info' => $statusInfo,
@@ -721,27 +524,14 @@ class TooInsuranceProvider implements InsuranceProviderInterface
 
         $statusCode = $statusCode !== null ? (int) $statusCode : null;
 
-        /*
-         * 8 = Análise Aprovada.
-         * Este é o único status em que vamos solicitar cotação agora.
+        /**
+         * 8 = Aprovada; 16 = Pré-aprovada, com biometria pendente.
+         * Ambos permitem cotar; biometria e emissão estão fora deste fluxo.
          */
-        if ($statusCode === 8) {
+        if (in_array($statusCode, [8, 16], true)) {
             return [
                 'canonical' => 'Approved',
                 'can_quote' => true,
-                'status_code' => $statusCode,
-                'status_description' => $statusDescription,
-            ];
-        }
-
-        /*
-         * 16 = Análise pré-aprovada.
-         * Como biometria não será implementada agora, não vamos cotar no 16.
-         */
-        if ($statusCode === 16) {
-            return [
-                'canonical' => 'PreApproved',
-                'can_quote' => false,
                 'status_code' => $statusCode,
                 'status_description' => $statusDescription,
             ];
@@ -778,24 +568,21 @@ class TooInsuranceProvider implements InsuranceProviderInterface
     }
 
     /**
-     * Mantém compatibilidade com o RunProviderAnalysisJob.
-     *
-     * Se o Job ainda não entende "PreApproved", mandamos como UnderAnalysis,
-     * mas preservamos o detalhe em too_internal_decision.
+     * Normaliza a decisão de crédito para os jobs de análise.
      */
     private function statusForJob(array $statusInfo): string
     {
         return match ($statusInfo['canonical']) {
             'Approved' => 'Approved',
             'Denied' => 'Denied',
-            'PreApproved' => 'UnderAnalysis',
             default => 'UnderAnalysis',
         };
     }
 
-    private function loadTooRelations(InsuranceAnalysis $analysis): void
+    private function loadTooRelations(InsuranceExecution $analysis): void
     {
         $analysis->loadMissing([
+            'lead.lead_empresa',
             'lead.company',
             'lead.endereco',
             'lead.despesas',
@@ -840,15 +627,15 @@ class TooInsuranceProvider implements InsuranceProviderInterface
         array $responses = [],
         array $extra = []
     ): array {
+        $message = $this->authenticationFailureMessage($responses) ?? $message;
+
         Log::warning('Falha no fluxo da Too', [
             'step' => $step,
-            'message' => $message,
-            'extra' => $extra,
-            'responses' => $responses,
         ]);
 
         return [
             'success' => false,
+            'retryable' => $this->lastResponseIsRetryable($responses),
             'http_status' => $this->lastHttpStatus($responses),
             'endpoint' => 'too_flow',
             'url' => null,
@@ -865,20 +652,47 @@ class TooInsuranceProvider implements InsuranceProviderInterface
         ];
     }
 
+    private function authenticationFailureMessage(array $responses): ?string
+    {
+        $failure = collect($responses)->first(fn ($response) => is_array($response)
+            && ($response['operation'] ?? null) === 'authentication');
+        if ($failure === null) {
+            return null;
+        }
+        $status = $failure['http_status'] ?? null;
+
+        return match (true) {
+            $status === null || (int) $status >= 500 => 'Não foi possível autenticar na Too: servidor da companhia indisponível'.($status ? " (HTTP {$status})." : '.'),
+            default => "Não foi possível autenticar na Too (HTTP {$status}). Verifique as credenciais da integração.",
+        };
+    }
+
+    private function lastResponseIsRetryable(array $responses): bool
+    {
+        $last = end($responses);
+        if (! is_array($last) || ($last['success'] ?? false)) {
+            return false;
+        }
+        $status = $last['http_status'] ?? null;
+
+        return in_array($status, [408, 429], true)
+            || (is_numeric($status) && (int) $status >= 500)
+            || ($status === null && filled($last['url'] ?? null));
+    }
+
     private function lastHttpStatus(array $responses): ?int
     {
         $lastStatus = null;
 
         foreach ($responses as $response) {
-            if (is_array($response) && isset($response['http_status'])) {
-                $lastStatus = (int) $response['http_status'];
+            if (is_array($response) && array_key_exists('http_status', $response)) {
+                $lastStatus = $response['http_status'] === null ? null : (int) $response['http_status'];
             }
         }
 
         return $lastStatus;
     }
 
-   
     private function quoteRoot(array $quoteData): array
     {
         if (array_is_list($quoteData)) {
@@ -1001,4 +815,3 @@ class TooInsuranceProvider implements InsuranceProviderInterface
         return preg_replace('/\D+/', '', (string) $value);
     }
 }
-

@@ -2,7 +2,7 @@
 
 namespace App\Http\Requests;
 
-use App\Services\CorretorDashboardLeadQuery;
+use App\Services\Dashboard\CorretorDashboardLeadQuery;
 use App\Support\LeadLoversInitialFailureCatalog;
 use App\Support\ManualLeadResultTags;
 use Illuminate\Foundation\Http\FormRequest;
@@ -36,10 +36,6 @@ class FilterCorretorDashboardRequest extends FormRequest
                 'nullable',
                 'string',
                 Rule::in(array_keys(app(LeadLoversInitialFailureCatalog::class)->dashboardSyncOptions())),
-                Rule::prohibitedIf(
-                    $this->input('resultado') === CorretorDashboardLeadQuery::WITHOUT_RESULT
-                    && $this->input('leadlovers_sync') === LeadLoversInitialFailureCatalog::DASHBOARD_FILTER_NOT_SENT
-                ),
             ],
             'page' => ['nullable', 'integer', 'min:1', 'max:1000000'],
         ];
@@ -75,14 +71,13 @@ class FilterCorretorDashboardRequest extends FormRequest
             'lead_name.string' => 'Informe um texto para buscar leads.',
             'lead_name.max' => 'A busca deve ter no máximo 255 caracteres.',
             'imobiliaria.string' => 'Informe um vínculo válido.',
-            'imobiliaria.regex' => 'Selecione uma imobiliária ou a opção sem vínculo.',
+            'imobiliaria.regex' => \App\Support\BrandingText::choose('Selecione uma imobiliária ou a opção sem vínculo.', 'Selecione uma empresa ou a opção sem vínculo.'),
             'tipo_solicitante.string' => 'Informe um perfil válido.',
             'tipo_solicitante.in' => 'Selecione um perfil válido.',
             'resultado.string' => 'Informe um resultado válido.',
             'resultado.in' => 'Selecione um resultado válido.',
             'leadlovers_sync.string' => 'Informe uma opção de envio válida.',
             'leadlovers_sync.in' => 'Selecione uma opção de envio válida.',
-            'leadlovers_sync.prohibited' => '“Sem resultado” considera apenas leads sincronizados. Selecione “Todos os envios” ou remova o filtro de resultado para buscar os não enviados.',
             'page.integer' => 'Informe uma página válida.',
             'page.min' => 'A página deve ser maior que zero.',
             'page.max' => 'A página informada excede o limite permitido.',

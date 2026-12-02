@@ -10,10 +10,10 @@ use App\Models\CorretorActivityLog;
 use App\Models\Lead;
 use App\Models\LeadLoversTag;
 use App\Models\LeadLoversTagOperation;
-use App\Services\LeadLoversApiClient;
-use App\Services\LeadLoversResultTagService;
-use App\Services\LeadLoversTagOperationCoordinator;
-use App\Services\RejectedLeadRetentionService;
+use App\Services\LeadLovers\LeadLoversApiClient;
+use App\Services\LeadLovers\LeadLoversResultTagService;
+use App\Services\LeadLovers\LeadLoversTagOperationCoordinator;
+use App\Services\Leads\RejectedLeadRetentionService;
 use App\Support\ManualLeadResultTags;
 use DateTimeInterface;
 use Illuminate\Contracts\Queue\ShouldBeUniqueUntilProcessing;
@@ -64,6 +64,7 @@ class ApplyManualLeadResultTagJob implements ShouldBeUniqueUntilProcessing, Shou
         ?array $bulkAction = null,
         ?int $version = null,
     ) {
+        $this->onQueue('leadlovers');
         $this->requestLogId = $requestLogId;
         $this->phase = $phase;
         $this->bulkAction = $bulkAction;

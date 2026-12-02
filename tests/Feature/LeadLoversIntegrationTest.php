@@ -1,22 +1,17 @@
 <?php
 
 use App\Events\DashboardActivityChanged;
-use App\Jobs\RunProviderAnalysisJob;
 use App\Jobs\UpdateLeadOnLeadLoversJob;
 use App\Models\Corretor;
 use App\Models\CorretorActivityLog;
-use App\Models\InsuranceAnalysis;
-use App\Models\InsuranceAnalysisBatch;
 use App\Models\Lead;
-use App\Services\LeadLoversApiClient;
-use App\Services\LeadLoversLeadResolver;
-use App\Services\LeadReanalysisService;
+use App\Services\Insurance\LeadReanalysisService;
+use App\Services\LeadLovers\LeadLoversApiClient;
+use App\Services\LeadLovers\LeadLoversLeadResolver;
 use App\Support\CorretorPermissions;
 use Illuminate\Broadcasting\BroadcastEvent;
-use Illuminate\Bus\PendingBatch;
 use Illuminate\Contracts\Queue\Queue as QueueContract;
 use Illuminate\Http\Client\Request;
-use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 
@@ -557,15 +552,26 @@ it('does not let a stale job or failed callback overwrite a newer version', func
         ->leadlovers_update_status->toBe('pending');
 });
 
-it('queues a newer reconciliation when an old PUT finishes after a newer local edit', function () {
+it('queues a newer reconciliation when an old PUT finishes after a newer local edit', function (bool $legacyLink) {
     Queue::fake();
     $lead = stageFourLead();
-    Http::fake(function (Request $request) use ($lead) {
+    if ($legacyLink) {
+        $lead->activityLogs()->create([
+            'corretor_id' => Corretor::query()->create([
+                'name' => 'Legacy Broker', 'email' => 'legacy@example.test', 'password' => 'password',
+                'role' => Corretor::ROLE_CEO, 'active' => true,
+            ])->id,
+            'action' => 'lead_company_link_requested',
+            'new_values' => ['status' => 'completed', 'sync_version' => 2],
+            'description' => 'Legacy link',
+        ]);
+    }
+    Http::fake(function (Request $request) use ($lead, $legacyLink) {
         Lead::query()->whereKey($lead->id)->update([
             'leadlovers_update_version' => 2,
             'leadlovers_update_status' => 'pending',
             'leadlovers_update_response' => json_encode([
-                'requested_fields' => ['phone'],
+                'requested_fields' => $legacyLink ? ['phone', 'company'] : ['phone'],
             ], JSON_THROW_ON_ERROR),
         ]);
 
@@ -587,7 +593,7 @@ it('queues a newer reconciliation when an old PUT finishes after a newer local e
     expect($lead->refresh())
         ->leadlovers_update_version->toBe(3)
         ->leadlovers_update_status->toBe('pending');
-});
+})->with([false, true]);
 
 it('keeps old serialized jobs without version or field context from calling HTTP', function () {
     $lead = stageFourLead([
@@ -624,7 +630,7 @@ it('persists locally and dispatches the ID-based update after commit', function 
     ]);
 
     $result = app(LeadReanalysisService::class)
-        ->updateLeadDataAndMaybeUnlock($lead, [
+        ->updateLeadData($lead, [
             'nome' => 'Nome atualizado',
         ]);
 
@@ -650,6 +656,7 @@ it('persists locally and dispatches the ID-based update after commit', function 
     expect($result['message'])->toContain('fila')
         ->and($lead->refresh())
         ->nome->toBe('Nome atualizado')
+        ->data_edited_at->not->toBeNull()
         ->leadlovers_update_status->toBe('pending');
 });
 
@@ -752,7 +759,7 @@ it('keeps the local save and marks only the matching version failed when queuein
     ]);
 
     $result = app(LeadReanalysisService::class)
-        ->updateLeadDataAndMaybeUnlock($lead, [
+        ->updateLeadData($lead, [
             'nome' => 'Nome salvo localmente',
         ]);
 
@@ -776,80 +783,6 @@ it('keeps the local save and marks only the matching version failed when queuein
     Http::assertNothingSent();
 });
 
-it('starts a general reanalysis with all prepared analyses and one dashboard broadcast', function () {
-    config(['features.insurance_analysis.enabled' => true]);
-    $lead = stageFourLead([
-        'status' => 'qualificado',
-    ]);
-    $lead->forceFill([
-        'analysis_final_status' => 'approved',
-        'reanalysis_unlocked_at' => now(),
-    ])->save();
-    $lead->despesas()->create([
-        'valor_aluguel' => 1500,
-        'valor_total_encargos' => 1750,
-    ]);
-    $batch = InsuranceAnalysisBatch::query()->create([
-        'lead_id' => $lead->id,
-        'status' => 'completed',
-        'total_providers' => 1,
-        'completed_providers' => 1,
-        'finished_at' => now(),
-    ]);
-    $analysis = InsuranceAnalysis::query()->create([
-        'insurance_analysis_batch_id' => $batch->id,
-        'lead_id' => $lead->id,
-        'provider' => 'pottencial',
-        'product' => 'seguro_fianca_residencial',
-        'status' => 'approved',
-        'result' => 'approved',
-        'rent_amount' => 1500,
-        'charges_amount' => 250,
-        'total_monthly_amount' => 1750,
-        'finished_at' => now(),
-    ]);
-    Bus::fake();
-    Queue::fake();
-
-    $total = app(LeadReanalysisService::class)->startGeneralReanalysis(
-        lead: $lead,
-        requestedBy: 'admin',
-    );
-
-    expect($total)->toBe(1)
-        ->and($lead->refresh()->status)->toBe('em-andamento')
-        ->and($lead->reanalysis_unlocked_at)->toBeNull()
-        ->and($analysis->refresh()->status)->toBe('pending')
-        ->and($analysis->result)->toBeNull()
-        ->and($batch->refresh()->status)->toBe('processing')
-        ->and($batch->completed_providers)->toBe(0)
-        ->and($batch->finished_at)->toBeNull();
-
-    Bus::assertBatched(function (PendingBatch $pendingBatch) use ($analysis): bool {
-        if ($pendingBatch->jobs->count() !== 1) {
-            return false;
-        }
-
-        $job = $pendingBatch->jobs->first();
-
-        return $job instanceof RunProviderAnalysisJob
-            && $job->analysisId === (int) $analysis->id
-            && $job->isReanalysis === true;
-    });
-    Bus::assertBatchCount(1);
-    Queue::assertPushedOn(
-        'broadcasts',
-        BroadcastEvent::class,
-        fn (BroadcastEvent $queued): bool => stageFourDashboardBroadcastMatches(
-            $queued,
-            $lead,
-            'lead.reanalysis.requested',
-        )
-    );
-    Queue::assertPushed(BroadcastEvent::class, 1);
-    Http::assertNothingSent();
-});
-
 it('unions pending remote fields across consecutive local edits', function () {
     Queue::fake();
     $lead = stageFourLead([
@@ -860,8 +793,8 @@ it('unions pending remote fields across consecutive local edits', function () {
     ]);
     $service = app(LeadReanalysisService::class);
 
-    $service->updateLeadDataAndMaybeUnlock($lead, ['nome' => 'Nome novo']);
-    $service->updateLeadDataAndMaybeUnlock($lead, ['tel' => '11999990000']);
+    $service->updateLeadData($lead, ['nome' => 'Nome novo']);
+    $service->updateLeadData($lead, ['tel' => '11999990000']);
 
     Queue::assertPushed(
         UpdateLeadOnLeadLoversJob::class,
@@ -883,7 +816,7 @@ it('waits for the initial send and keeps accumulated fields', function () {
         'leadlovers_update_version' => 0,
     ]);
 
-    app(LeadReanalysisService::class)->updateLeadDataAndMaybeUnlock(
+    app(LeadReanalysisService::class)->updateLeadData(
         $lead,
         ['nome' => 'Nome atualizado']
     );
@@ -906,7 +839,7 @@ it('does not disturb a pending remote sync for a local-only edit', function () {
         ],
     ]);
 
-    app(LeadReanalysisService::class)->updateLeadDataAndMaybeUnlock(
+    app(LeadReanalysisService::class)->updateLeadData(
         $lead,
         ['cep' => '01001-000']
     );
@@ -929,7 +862,7 @@ it('normalizes the legacy sent lifecycle before queueing an ID-based update', fu
         'leadlovers_update_version' => 0,
     ]);
 
-    app(LeadReanalysisService::class)->updateLeadDataAndMaybeUnlock(
+    app(LeadReanalysisService::class)->updateLeadData(
         $lead,
         ['nome' => 'Nome atualizado']
     );
@@ -1147,3 +1080,36 @@ it('does not call either administrative endpoint while disabled', function () {
 
     Http::assertNothingSent();
 });
+
+it('drops only legacy company link updates while preserving ordinary remote edits', function (array $fields, int $logVersion, string $logStatus, array $expected) {
+    $lead = stageFourLead(['imobiliaria' => 'Internal Company']);
+    $lead->activityLogs()->create([
+        'corretor_id' => \App\Models\Corretor::query()->create([
+            'name' => 'Legacy Broker', 'email' => 'legacy@example.test', 'password' => 'password',
+            'role' => \App\Models\Corretor::ROLE_CEO, 'active' => true,
+        ])->id,
+        'action' => 'lead_company_link_requested',
+        'new_values' => ['status' => $logStatus, 'sync_version' => $logVersion],
+        'description' => 'Legacy link',
+    ]);
+    Http::fake(['*/leads/501' => Http::response(['success' => true])]);
+    runStageFourUpdate(new UpdateLeadOnLeadLoversJob($lead->id, 1, $fields));
+    runStageFourUpdate(new UpdateLeadOnLeadLoversJob($lead->id, 1, $fields));
+    expect($lead->fresh()->leadlovers_update_status)->toBe('synced');
+
+    if ($expected === []) {
+        Http::assertNothingSent();
+        expect($lead->fresh()->leadlovers_update_response['operation'])->toBe('company_link_internal')
+            ->and($lead->fresh()->leadlovers_update_response['remote_request_sent'])->toBeFalse()
+            ->and($lead->fresh()->leadlovers_update_at)->toBeNull();
+    } else {
+        Http::assertSent(fn (Request $request): bool => $request->method() === 'PUT'
+            && $request->data() === ['staticFields' => $expected]);
+        Http::assertSentCount(1);
+    }
+})->with([
+    'company only' => [['company'], 1, 'completed', []],
+    'mixed edit' => [['name', 'company'], 1, 'completed', ['name' => 'Pessoa Teste']],
+    'different edit version' => [['company'], 2, 'completed', ['company' => 'Internal Company']],
+    'rejected link' => [['company'], 1, 'rejected', ['company' => 'Internal Company']],
+]);

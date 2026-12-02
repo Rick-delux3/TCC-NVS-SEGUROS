@@ -6,7 +6,7 @@ use App\Models\Imobiliaria;
 use App\Models\Lead;
 use App\Models\LeadLoversTag;
 use App\Models\User;
-use App\Services\LeadLoversTagOperationCoordinator;
+use App\Services\LeadLovers\LeadLoversTagOperationCoordinator;
 use App\Support\CorretorPermissions;
 use App\Support\LeadLoversInitialFailureCatalog;
 use App\Support\ManualLeadResultTags;
@@ -86,7 +86,52 @@ function updateLeadDashboardLead(array $overrides = []): Lead
     ], $overrides));
 }
 
-it('renders the company link action for each lead according to its current company and permission', function (bool $allowed) {
+it('adapts the company workspace only for tcc while preserving company boundaries and actions', function (string $brand): void {
+    config(['branding.active' => $brand]);
+    $company = updateLeadDashboardCompany(['lead_access_code' => 'NVS789']);
+    $lead = updateLeadDashboardLead(['company_id' => $company->id, 'tags_originais' => 'Aprovado']);
+    $foreign = updateLeadDashboardLead(['company_id' => updateLeadDashboardCompany()->id]);
+    $response = $this->actingAs(updateLeadDashboardCompanyUser($company))
+        ->withSession(['2fa_passed' => true])
+        ->get(route('company.dashboard'))->assertOk();
+    $xpath = updateLeadDashboardDom($response->getContent())['xpath'];
+
+    expect($xpath->query('//body[contains(@class,"company-workspace")]')->length)->toBe($brand === 'tcc' ? 1 : 0)
+        ->and($xpath->query('//header//button[@data-dashboard-theme-toggle]')->length)->toBe($brand === 'tcc' ? 1 : 0)
+        ->and($xpath->query('//header//nav[@aria-label="Seções do painel"]')->length)->toBe(1)
+        ->and($xpath->query('//*[@id="dashboardLeadAccessCode" and @value="NVS789"]')->length)->toBe(1)
+        ->and($xpath->query('//label[@for="dashboardLeadAccessCode"]')->length)->toBe(1)
+        ->and($xpath->query('//label[@for="dashboardLeadFormLink"]')->length)->toBe(1)
+        ->and($xpath->query('//*[@id="dashboardLeadFormCopyStatus" and @role="status"]')->length)->toBe(1)
+        ->and($xpath->query('//article[@aria-labelledby="company-lead-name-'.$lead->id.'"]//h3[@id="company-lead-name-'.$lead->id.'"]')->length)->toBe(1)
+        ->and($xpath->query('//*[contains(@class,"company-dashboard-content")]/*[contains(@class,"company-metrics")]/*')->length)->toBe(4)
+        ->and($xpath->query('//select[@name="tag"]')->length)->toBe(1)
+        ->and($xpath->query('//select[@name="imobiliaria"] | //*[@data-lead-company-trigger]')->length)->toBe(0)
+        ->and($xpath->query('//article[contains(@class,"lead-list-item")]')->length)->toBe(1)
+        ->and($xpath->query('//article//a[@href="'.route('insurance-analyses.lead', $lead).'"]')->length)->toBe(1)
+        ->and($xpath->query('//form[@action="'.route('dashboard.leads.update', $lead).'"]//input[@name="_token"]')->length)->toBe(1);
+    $response->assertSee($lead->email)->assertDontSee($foreign->email);
+})->with(['tcc', 'client']);
+
+it('keeps the company workspace useful without leads or tags', function (): void {
+    config(['branding.active' => 'tcc']);
+    $company = updateLeadDashboardCompany(['lead_access_code' => 'NVS789']);
+
+    $response = $this->actingAs(updateLeadDashboardCompanyUser($company))
+        ->withSession(['2fa_passed' => true])
+        ->get(route('company.dashboard'))->assertOk();
+    $xpath = updateLeadDashboardDom($response->getContent())['xpath'];
+
+    expect($xpath->query('//article[contains(@class,"lead-list-item")]')->length)->toBe(0)
+        ->and($xpath->query('//*[contains(@class,"company-tags-empty")]')->length)->toBe(1)
+        ->and($xpath->query('//*[@id="dashboardLeadAccessCode" and @value="NVS789"]')->length)->toBe(1)
+        ->and($xpath->query('//button[@id="dashboardLeadAccessCodeCopyButton" and not(@disabled)]')->length)->toBe(1);
+    $response->assertSee('Nenhum lead encontrado.')
+        ->assertSee('Sem leads cadastrados');
+});
+
+it('renders the company link action for each lead according to its current company and permission', function (bool $allowed, string $brand) {
+    config(['branding.active' => $brand]);
     $permissions = [CorretorPermissions::VIEW_LEADS, CorretorPermissions::VIEW_REAL_ESTATE_COMPANIES];
     if ($allowed) {
         $permissions[] = CorretorPermissions::LINK_LEAD_COMPANY;
@@ -99,19 +144,29 @@ it('renders the company link action for each lead according to its current compa
     $dom = updateLeadDashboardDom($response->getContent());
 
     foreach ([$linked, $unlinked] as $lead) {
+        $card = $dom['xpath']->query('//article[@aria-labelledby="admin-lead-name-'.$lead->id.'"]')->item(0);
+        expect($card)->not->toBeNull()
+            ->and(str_contains($card->getAttribute('class'), 'lead-list-item--compact'))->toBe($brand === 'tcc')
+            ->and($card->textContent)->toContain($lead->nome, $lead->email, $lead->tel, 'LeadLovers:')
+            ->and($dom['xpath']->query('.//a[@href="mailto:'.$lead->email.'"]', $card)->length)->toBe(1)
+            ->and($dom['xpath']->query('.//button[@data-bs-target="#adminLeadModal'.$lead->id.'"]', $card)->length)->toBe(1);
+
         $buttons = $dom['xpath']->query('//*[@data-lead-company-trigger and @data-lead-id="'.$lead->id.'"]');
         expect($buttons->length)->toBe($allowed ? 1 : 0);
 
         if ($allowed) {
             $button = $buttons->item(0);
-            expect(trim($button->textContent))->toBe($lead->company_id ? 'Substituir imobiliária' : 'Vincular imobiliária')
+            $expectedLabel = $brand === 'tcc'
+                ? ($lead->company_id ? 'Substituir empresa' : 'Vincular empresa')
+                : ($lead->company_id ? 'Substituir imobiliária' : 'Vincular imobiliária');
+            expect(trim($button->textContent))->toBe($expectedLabel)
                 ->and($button->getAttribute('data-current-company-id'))->toBe((string) $lead->company_id)
                 ->and($button->getAttribute('class'))->toBe('btn admin-lead-link-button')
                 ->and($button->getAttribute('data-bs-target'))->toBe('#adminLeadCompanyModal')
                 ->and($button->getAttribute('data-link-url'))->toBe(route('admin.leads.company.store', $lead));
         }
     }
-})->with([true, false]);
+})->with([true, false])->with(['tcc', 'client']);
 
 function updateLeadDashboardFailedLead(
     string $errorCode,
@@ -252,7 +307,7 @@ function updateLeadDashboardListedNames(string $html): array
     return $names;
 }
 
-it('switches incompatible quick filters while preserving the company search and requester', function (bool $startWithoutResult): void {
+it('combines quick filters while preserving the company search and requester', function (bool $startWithoutResult): void {
     $this->freezeTime();
     $company = updateLeadDashboardCompany();
     $sharedFilters = ['imobiliaria' => (string) $company->id, 'lead_name' => 'Carlos', 'tipo_solicitante' => 'imobiliaria_cadastrada'];
@@ -269,7 +324,7 @@ it('switches incompatible quick filters while preserving the company search and 
         'sent_to_leadlovers_at' => null, 'leadlovers_initial_error_status' => 400,
     ]);
     $initial = $startWithoutResult ? ['resultado' => 'sem_resultado'] : ['leadlovers_sync' => 'not_sent_invalid_data'];
-    $expected = $startWithoutResult ? ['leadlovers_sync' => 'not_sent_invalid_data'] : ['resultado' => 'sem_resultado'];
+    $expected = ['leadlovers_sync' => 'not_sent_invalid_data', 'resultado' => 'sem_resultado'];
     $response = $this->actingAs(updateLeadDashboardAdmin(), 'admin')
         ->get(route('Dashboard-Admin', $sharedFilters + $initial))->assertOk();
     $xpath = updateLeadDashboardDom($response->getContent())['xpath'];
@@ -279,7 +334,7 @@ it('switches incompatible quick filters while preserving the company search and 
 
     expect($parameters)->toEqual($sharedFilters + $expected + ['page' => '1']);
     $filtered = $this->get($href)->assertOk()->assertSessionHasNoErrors();
-    expect($filtered->viewData('leads')->pluck('id')->all())->toBe([$startWithoutResult ? $failed->id : $synced->id]);
+    expect($filtered->viewData('leads')->pluck('id')->all())->toBe([$failed->id]);
 })->with([true, false]);
 
 it('renders the untouched lead filter consistently without offering it as a manual tag', function (): void {
@@ -356,7 +411,7 @@ it('renders the recovered requester profile and company details used by the filt
     $dom = updateLeadDashboardDom($response->getContent());
     $card = $dom['xpath']->query('//article[contains(@class,"lead-list-item")]')->item(0);
 
-    expect($card?->textContent)->toContain('Imobiliária não cadastrada', 'Imobiliária informada no cadastro')
+    expect($card?->textContent)->toContain('Empresa não cadastrada', 'Imobiliária informada no cadastro')
         ->not->toContain('Perfil não informado');
 });
 
@@ -368,7 +423,7 @@ it('keeps a missing company filter visible instead of displaying all companies',
 
     expect($selected?->getAttribute('value'))->toBe('999999')
         ->and($selected?->textContent)->toContain('indisponível')
-        ->and($response->getContent())->toContain('Vínculo: Imobiliária #999999');
+        ->and($response->getContent())->toContain('Vínculo: Empresa #999999');
 });
 
 it('shows filter validation errors inside the filter instead of lead edit feedback', function (): void {
@@ -486,6 +541,7 @@ it('shows who requested lead data changes only while LeadLovers is synchronizing
 });
 
 it('lists approved leads first across pagination and keeps each group chronological', function () {
+    $this->freezeTime();
     $corretor = updateLeadDashboardAdmin();
     $baseTime = now()->startOfMinute();
 
@@ -829,7 +885,8 @@ it('shows safe initial failure reasons and keeps technical failures out of the c
         ->assertOk()
         ->assertSee('A LeadLovers recusou as credenciais da integração.')
         ->assertSee('não concluiu a operação dentro do tempo esperado')
-        ->assertSee('O limite de requisições da LeadLovers foi atingido.')
+        ->assertSee('O limite de requisições da LeadLovers foi atingido e este ciclo de tentativas foi encerrado.')
+        ->assertSee('A sincronização precisa ser revisada antes de retomar.')
         ->assertSee('A LeadLovers apresentou uma indisponibilidade interna.')
         ->assertDontSee('dashboard-raw-secret-token')
         ->assertDontSee('dashboard-remote-script-marker')
@@ -855,7 +912,7 @@ it('shows safe initial failure reasons and keeps technical failures out of the c
     }
 });
 
-it('shows a machine configuration reason for an HTTP 400 machine request without offering correction', function () {
+it('shows a machine association failure without assuming a configuration error or offering correction', function () {
     $admin = updateLeadDashboardAdmin();
     $lead = updateLeadDashboardFailedLead('MACHINE_REQUEST_FAILED', 400, [
         'leadlovers_response' => [
@@ -879,8 +936,10 @@ it('shows a machine configuration reason for an HTTP 400 machine request without
     );
 
     expect($detailsModal)
-        ->toContain('máquina')
-        ->toContain('configura')
+        ->toContain('A LeadLovers recusou a operação de associação à máquina.')
+        ->toContain('revisar a resposta da integração antes de retomar')
+        ->toContain('Não é necessário alterar os dados do lead.')
+        ->not->toContain('não está configurada corretamente')
         ->not->toContain('A correção ainda não está disponível')
         ->and(updateLeadDashboardTriggerHtml(
             $html,
@@ -914,6 +973,11 @@ it('keeps Editar alongside Corrigir and renders field-exclusive admin correction
     $phoneModal = updateLeadDashboardNodeHtml($html, $phoneModalId);
     $emailModal = updateLeadDashboardNodeHtml($html, $emailModalId);
     $phoneTrigger = updateLeadDashboardTriggerHtml($html, $phoneModalId);
+
+    $document = new DOMDocument;
+    @$document->loadHTML('<?xml encoding="UTF-8">'.$html);
+    $xpath = new DOMXPath($document);
+    expect($xpath->query('//article[.//button[@data-bs-target="#'.$phoneModalId.'"] and contains(., "O telefone informado já está cadastrado na LeadLovers.")]')->length)->toBe(1);
 
     foreach ([$phoneLead, $emailLead] as $failedLead) {
         $detailsModal = updateLeadDashboardNodeHtml($html, 'adminLeadModal'.$failedLead->id);
@@ -1072,6 +1136,11 @@ it('uses the company correction route with the same exclusive modal contract', f
     $modalId = 'leadLoversCorrectionModal'.$phoneLead->id;
     $modal = updateLeadDashboardNodeHtml($html, $modalId);
     $trigger = updateLeadDashboardTriggerHtml($html, $modalId);
+
+    $document = new DOMDocument;
+    @$document->loadHTML('<?xml encoding="UTF-8">'.$html);
+    $xpath = new DOMXPath($document);
+    expect($xpath->query('//article[.//button[@data-bs-target="#'.$modalId.'"] and contains(., "O telefone informado já está cadastrado na LeadLovers.")]')->length)->toBe(1);
 
     expect($trigger)
         ->toContain('Corrigir')
@@ -1505,4 +1574,42 @@ it('loads the shared lead filter design with responsive and accessible interacti
         ->toContain('@media (max-width: 767.98px)')
         ->toContain('@media (prefers-reduced-motion: reduce)')
         ->toContain('@media (forced-colors: active)');
+});
+
+it('displays lead arrival in Brasilia time without changing stored timestamps', function (string $dashboard, string $utc, string $localDate, string $localTime): void {
+    $company = updateLeadDashboardCompany();
+    $lead = updateLeadDashboardLead(['company_id' => $company->id, 'tipo_solicitante' => 'imobiliaria_cadastrada']);
+    $lead->forceFill(['created_at' => $utc, 'updated_at' => $utc])->save();
+    if ($dashboard === 'admin') {
+        $this->actingAs(updateLeadDashboardAdmin(), 'admin');
+    } else {
+        $this->actingAs(updateLeadDashboardCompanyUser($company))
+            ->withSession(['company_id' => $company->id, '2fa_passed' => true]);
+    }
+    $response = $this->get(route($dashboard === 'admin' ? 'Dashboard-Admin' : 'company.dashboard'))->assertOk();
+    $response->assertSeeText($localDate)->assertSeeText($localTime)->assertSeeText($localDate.' '.$localTime);
+    expect($lead->fresh()->getRawOriginal('created_at'))->toBe($utc)
+        ->and(config('app.timezone'))->toBe('UTC');
+})->with(['admin', 'company'])->with([
+    ['2026-09-23 15:30:00', '23/09/2026', '12:30'],
+    ['2026-09-23 01:15:00', '22/09/2026', '22:15'],
+]);
+
+it('distinguishes missing commercial results from the unedited quick filter', function (): void {
+    $this->actingAs(updateLeadDashboardAdmin(), 'admin');
+    $untouched = updateLeadDashboardLead();
+    $edited = updateLeadDashboardLead(['data_edited_at' => now()]);
+    $response = $this->get(route('Dashboard-Admin'))->assertOk();
+    $xpath = updateLeadDashboardDom($response->getContent())['xpath'];
+    $label = $response->viewData('leadResultFilterOptions')['sem_resultado'];
+    expect($label)->not->toBe('Sem resultado');
+    $quick = $xpath->query('//a[contains(@class,"lead-filter-chip--sem-resultado")]')->item(0);
+    expect(trim($quick->textContent))->toBe($label);
+    $option = $xpath->query('//select[@name="resultado"]/option[@value="sem_resultado"]')->item(0);
+    expect(trim($option->textContent))->toBe($label)
+        ->and($response->viewData('leads')->pluck('id')->all())->toContain($untouched->id, $edited->id);
+    $response->assertSeeText('Sem resultado');
+    $filtered = $this->get($quick->getAttribute('href'))->assertOk();
+    expect($filtered->viewData('leads')->pluck('id')->all())->toBe([$untouched->id]);
+    $filtered->assertSeeText('Resultado: '.$label);
 });

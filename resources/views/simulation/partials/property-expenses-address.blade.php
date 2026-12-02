@@ -1,6 +1,11 @@
 <h2 class="simulation-section-title">Valores da locação</h2>
 <div class="simulation-fields grid grid-cols-1 gap-x-5 gap-y-4 md:grid-cols-2">
     @include('simulation.partials.rental-type')
+    @include('simulation.partials.conditional-fields', [
+        'condition' => 'company-constitution',
+        'visible' => $isCompanyDocument && old('tipo_locacao') === 'comercial',
+        'fields' => 'simulation.partials.company-constitution',
+    ])
     @include('simulation.partials.input', ['field' => ['name' => 'valor_aluguel', 'label' => 'Valor do aluguel', 'type' => 'money', 'placeholder' => '1.500,00', 'required' => true]])
     <div class="simulation-field">
         <label for="expenseSelector">Despesas adicionais</label>
@@ -16,7 +21,7 @@
     </div>
     @foreach (['valor_agua' => 'Água', 'valor_luz' => 'Luz', 'valor_gas' => 'Gás', 'valor_iptu' => 'IPTU', 'valor_condominio' => 'Condomínio'] as $name => $label)
         @php
-            $expenseVisible = old($name) !== null || in_array($name, ['valor_agua', 'valor_luz'], true);
+            $expenseVisible = old($name) !== null || (! session()->hasOldInput() && in_array($name, ['valor_agua', 'valor_luz'], true));
         @endphp
         <div class="expense-field {{ $expenseVisible ? '' : 'd-none' }}" data-expense-field="{{ $name }}">
             <div class="simulation-expense-row">
@@ -28,7 +33,7 @@
     @include('simulation.partials.input', ['field' => ['name' => 'outras_despesas', 'label' => 'Outras despesas', 'type' => 'money', 'placeholder' => 'Opcional']])
     <div class="simulation-expense-info md:col-span-2">
         @include('simulation.partials.form-icon', ['icon' => 'info'])
-        <p>Água e luz são preenchidas com 10% do aluguel para cada uma. Você pode editar os valores. Se deixar em branco, será usado esse padrão.</p>
+        <p>Água e luz são sugeridas com 10% do aluguel para cada uma. Você pode editar ou remover os valores. Campos vazios ou removidos não serão incluídos no total.</p>
     </div>
 </div>
 <h2 class="simulation-section-title simulation-address-title">Endereço do imóvel</h2>
@@ -92,7 +97,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
     automaticExpenses.forEach(function (automatic, input) {
         input.addEventListener('input', function () {
-            automaticExpenses.set(input, input.value.trim() === '');
+            automaticExpenses.set(input, false);
         });
     });
     rentInput?.addEventListener('input', updateAutomaticExpenses);
@@ -203,11 +208,28 @@ document.addEventListener('DOMContentLoaded', function () {
     
 
     if (cepInput) {
+        const cepStatus = document.getElementById('cep-status');
+        const brandedFeedback = document.body.dataset.brand === 'tcc';
+        const cepHint = cepStatus.textContent;
+
+        function showCepError(message) {
+            if (!brandedFeedback) {
+                window.alert(message);
+                return;
+            }
+
+            cepStatus.classList.add('alert', 'alert-danger');
+            cepStatus.textContent = message;
+        }
 
         cepInput.value = formatarCep(cepInput.value);
 
         cepInput.addEventListener('input', function () {
             cepInput.value = formatarCep(cepInput.value);
+            if (brandedFeedback) {
+                cepStatus.classList.remove('alert', 'alert-danger');
+                cepStatus.textContent = cepHint;
+            }
         });
         
         cepInput.addEventListener('blur', async function () {
@@ -247,7 +269,7 @@ document.addEventListener('DOMContentLoaded', function () {
                     if (cidadeInput) cidadeInput.value = '';
                     if (estadoInput) estadoInput.value = '';
 
-                    alert(result.message ?? 'CEP não encontrado.');
+                    showCepError(result.message ?? 'CEP não encontrado.');
                     return;
                 }
 
@@ -266,7 +288,7 @@ document.addEventListener('DOMContentLoaded', function () {
                 if (cidadeInput) cidadeInput.value = '';
                 if (estadoInput) estadoInput.value = '';
 
-                alert('Não foi possível consultar o CEP agora. Preencha o endereço manualmente.');
+                showCepError('Não foi possível consultar o CEP agora. Preencha o endereço manualmente.');
             }
         });
     }

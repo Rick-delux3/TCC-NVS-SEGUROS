@@ -4,7 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Corretor;
 use App\Models\CorretorLoginVerificacaoCode;
-use App\Services\CorretorInvitationService;
+use App\Services\Access\CorretorInvitationService;
 use DomainException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -188,8 +188,8 @@ class CorretorAuthController extends Controller
             return redirect()
                 ->route($fallbackLoginRoute)
                 ->withErrors([
-                    'email' => 'Este corretor está inativo. Entre em contato com o CEO da corretora.',
-                    'cpf' => 'Este corretor está inativo. Entre em contato com o CEO da corretora.',
+                    'email' => \App\Support\BrandingText::choose('Este corretor está inativo. Entre em contato com o CEO da corretora.', 'Este integrante está inativo. Entre em contato com o CEO da concessionária.'),
+                    'cpf' => \App\Support\BrandingText::choose('Este corretor está inativo. Entre em contato com o CEO da corretora.', 'Este integrante está inativo. Entre em contato com o CEO da concessionária.'),
                 ]);
         }
 

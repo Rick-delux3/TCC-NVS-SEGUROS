@@ -2,8 +2,13 @@
 
 namespace App\Http\Requests;
 
+use App\Enums\RamoAtividade;
 use App\Enums\TipoLocacao;
+use App\Models\AtividadeEconomica;
 use App\Rules\CpfOrCnpj;
+use App\Support\BirthDate;
+use App\Support\CompanyConstitution;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Validator;
@@ -24,8 +29,22 @@ class StoreSimulationLeadRequest extends FormRequest
 
         $numero = $this->input('numero');
 
+        if ($this->exists('empresa_constituida')) {
+            $this->merge(['empresa_constituida' => $this->normalizarMaiusculo($this->input('empresa_constituida'))]);
+        }
+
+        if ($this->exists('ramo_atividade')) {
+            $ramoAtividade = $this->input('ramo_atividade');
+            $ramoAtividade = is_string($ramoAtividade) ? trim($ramoAtividade) : $ramoAtividade;
+
+            $this->merge([
+                'ramo_atividade' => $ramoAtividade === '' ? null : $ramoAtividade,
+            ]);
+        }
+
         $this->merge([
             'nome' => $this->limparTexto($this->nome),
+            'data_nascimento' => BirthDate::normalize($this->input('data_nascimento')),
             'email' => $this->normalizarEmail($this->email),
             'cpf' => CpfOrCnpj::normalize($this->input('cpf')),
             'descrever_atividade' => $this->normalizeConditionalText($this->input('descrever_atividade')),
@@ -76,17 +95,42 @@ class StoreSimulationLeadRequest extends FormRequest
 
             'aceite_termos' => ['accepted'],
 
-            'nome' => ['required', 'string', 'min:3', 'max:255'],
+            'nome' => config('features.cpf_lookup.enabled') && ! $this->hasCompanyDocument()
+                ? ['exclude'] : ['required', 'string', 'min:3', 'max:255'],
+            'data_nascimento' => config('features.cpf_lookup.enabled') ? ['exclude'] : BirthDate::rules(),
+            'conjuge_data_nascimento' => config('features.cpf_lookup.enabled') || ! $this->allowsSpouse()
+                ? ['exclude']
+                : array_merge(['nullable'], array_values(array_diff(BirthDate::rules(), ['required']))),
             'email' => ['required', 'string', 'email:rfc', 'max:255'],
             'tel' => ['required', 'string', 'min:10', 'max:11'],
 
-            'cpf' => ['bail', 'nullable', 'string', new CpfOrCnpj],
+            'cpf' => ['bail', 'required', 'string', $this->documentRule($this->input('cpf'))],
             'tipo_locacao' => ['required', Rule::enum(TipoLocacao::class)],
-            'descrever_atividade' => [
+            'motivo_contratacao' => [
                 'exclude_unless:tipo_locacao,comercial',
+                'bail', 'required', 'string',
+                Rule::in(['1', '2', '3', '4', '5', '6', '7', '8', '9']),
+            ],
+            'empresa_constituida' => [
+                Rule::excludeIf(! $this->hasCompanyDocument() || $this->input('tipo_locacao') !== 'comercial'),
+                'bail',
                 'required',
                 'string',
-                'max:55',
+                Rule::in(['S']),
+            ],
+            'ramo_atividade' => [
+                'exclude_unless:tipo_locacao,comercial',
+                'bail',
+                'required',
+                'integer',
+                Rule::enum(RamoAtividade::class),
+            ],
+            'atividade_economica_id' => [
+                'exclude_unless:tipo_locacao,comercial',
+                'bail',
+                'required',
+                'integer',
+                Rule::exists('atividades_economicas', 'id')->where(fn (Builder $query): Builder => $query->whereIn('id', AtividadeEconomica::query()->disponiveis()->select('id'))),
             ],
             'cpf_responsavel' => [
                 Rule::excludeIf(! $this->hasCompanyDocument()),
@@ -94,9 +138,10 @@ class StoreSimulationLeadRequest extends FormRequest
                 'required',
                 'string',
                 'size:11',
-                new CpfOrCnpj,
+                $this->documentRule($this->input('cpf_responsavel')),
             ],
             'nome_responsavel' => [
+                Rule::excludeIf((bool) config('features.cpf_lookup.enabled')),
                 Rule::excludeIf(! $this->hasCompanyDocument()),
                 'required',
                 'string',
@@ -107,6 +152,7 @@ class StoreSimulationLeadRequest extends FormRequest
             'estado_civil' => ['nullable', 'string', 'in:solteiro,separado,casado,uniao_estavel,divorciado,viuvo'],
 
             'conjuge_nome' => [
+                Rule::excludeIf((bool) config('features.cpf_lookup.enabled')),
                 Rule::excludeIf(! $this->allowsSpouse()),
                 'nullable',
                 'required_if:estado_civil,casado,uniao_estavel',
@@ -122,7 +168,7 @@ class StoreSimulationLeadRequest extends FormRequest
                 'required_if:estado_civil,casado,uniao_estavel',
                 'string',
                 'size:11',
-                new CpfOrCnpj,
+                $this->documentRule($this->input('conjuge_cpf')),
             ],
 
             'responsavel_tipo' => [
@@ -181,6 +227,9 @@ class StoreSimulationLeadRequest extends FormRequest
     public function messages(): array
     {
         return [
+            'motivo_contratacao.required' => 'Selecione o motivo da contratação.',
+            'motivo_contratacao.string' => 'Selecione um motivo de contratação válido.',
+            'motivo_contratacao.in' => 'Selecione um dos motivos de contratação disponíveis para locação comercial.',
             /*
         |--------------------------------------------------------------------------
         | Proteção contra bots / termos
@@ -198,6 +247,7 @@ class StoreSimulationLeadRequest extends FormRequest
         */
 
             'nome.required' => 'Informe o nome completo.',
+            ...BirthDate::messages(),
             'nome.string' => 'O nome deve ser um texto válido.',
             'nome.min' => 'O nome deve ter pelo menos :min caracteres.',
             'nome.max' => 'O nome não pode ter mais de :max caracteres.',
@@ -212,12 +262,21 @@ class StoreSimulationLeadRequest extends FormRequest
             'tel.min' => 'O telefone deve ter pelo menos :min dígitos.',
             'tel.max' => 'O telefone não pode ter mais de :max dígitos.',
 
+            'cpf.required' => 'Informe o CPF ou CNPJ.',
             'cpf.string' => 'Informe um CPF ou CNPJ válido.',
             'tipo_locacao.required' => 'Selecione se a locação é residencial ou comercial.',
             'tipo_locacao.enum' => 'Selecione uma modalidade de locação válida.',
-            'descrever_atividade.required' => 'Descreva a atividade exercida no imóvel comercial.',
-            'descrever_atividade.string' => 'A descrição da atividade deve ser um texto válido.',
-            'descrever_atividade.max' => 'A descrição da atividade deve ter no máximo :max caracteres.',
+            'empresa_constituida.required' => 'Informe se a empresa é constituída há mais de dois anos.',
+            'empresa_constituida.string' => 'Selecione Sim ou Não para a constituição da empresa.',
+            'empresa_constituida.in' => $this->input('empresa_constituida') === 'N'
+                ? CompanyConstitution::REJECTION_MESSAGE
+                : 'Selecione Sim ou Não para a constituição da empresa.',
+            'ramo_atividade.integer' => 'Selecione um ramo de atividade válido: Comércio, Indústria ou Serviços.',
+            'ramo_atividade.required' => 'Selecione o ramo de atividade para a locação comercial.',
+            'ramo_atividade.enum' => 'Selecione um ramo de atividade válido: Comércio, Indústria ou Serviços.',
+            'atividade_economica_id.required' => 'Pesquise e selecione uma atividade da lista.',
+            'atividade_economica_id.integer' => 'Selecione uma atividade válida da lista.',
+            'atividade_economica_id.exists' => 'Esta atividade não está disponível. Pesquise e selecione outra opção.',
             'cpf_responsavel.required' => 'Informe o CPF do representante da empresa.',
             'cpf_responsavel.string' => 'Informe um CPF válido para o representante da empresa.',
             'cpf_responsavel.size' => 'O CPF do representante da empresa deve conter 11 dígitos.',
@@ -377,7 +436,7 @@ class StoreSimulationLeadRequest extends FormRequest
                     $this->allowsSpouse() &&
                     $this->filled('cpf') &&
                     $this->filled('conjuge_cpf') &&
-                    $this->cpf === $this->conjuge_cpf
+                    ($this->hasCompanyDocument() ? $this->input('cpf_responsavel') : $this->cpf) === $this->conjuge_cpf
                 ) {
                     $validator->errors()->add('conjuge_cpf', 'O CPF do cônjuge não pode ser igual ao CPF do titular.');
                 }
@@ -402,10 +461,10 @@ class StoreSimulationLeadRequest extends FormRequest
         return in_array($this->input('estado_civil'), ['casado', 'uniao_estavel', 'divorciado', 'viuvo'], true);
     }
 
-    private function somenteNumeros($valor): ?string
+    private function somenteNumeros(mixed $valor): mixed
     {
-        if ($valor === null) {
-            return null;
+        if (! is_string($valor)) {
+            return $valor;
         }
 
         $valor = preg_replace('/\D/', '', (string) $valor);
@@ -413,10 +472,10 @@ class StoreSimulationLeadRequest extends FormRequest
         return $valor === '' ? null : $valor;
     }
 
-    private function limparTexto($valor): ?string
+    private function limparTexto(mixed $valor): mixed
     {
-        if ($valor === null) {
-            return null;
+        if (! is_string($valor)) {
+            return $valor;
         }
 
         $valor = trim(preg_replace('/\s+/', ' ', (string) $valor));
@@ -424,40 +483,53 @@ class StoreSimulationLeadRequest extends FormRequest
         return $valor === '' ? null : $valor;
     }
 
-    private function normalizarEmail($valor): ?string
+    private function normalizarEmail(mixed $valor): mixed
     {
         $valor = $this->limparTexto($valor);
 
-        return $valor === null ? null : mb_strtolower($valor);
+        return is_string($valor) ? mb_strtolower($valor) : $valor;
     }
 
-    private function normalizarMinusculo($valor): ?string
+    private function normalizarMinusculo(mixed $valor): mixed
     {
         $valor = $this->limparTexto($valor);
 
-        return $valor === null ? null : mb_strtolower($valor);
+        return is_string($valor) ? mb_strtolower($valor) : $valor;
     }
 
-    private function normalizarMaiusculo($valor): ?string
+    private function normalizarMaiusculo(mixed $valor): mixed
     {
         $valor = $this->limparTexto($valor);
 
-        return $valor === null ? null : mb_strtoupper($valor);
+        return is_string($valor) ? mb_strtoupper($valor) : $valor;
     }
 
-    private function normalizarDinheiro($valor): ?string
+    private function normalizarDinheiro(mixed $valor): mixed
     {
         if ($valor === null || $valor === '') {
             return null;
         }
 
-        $valor = preg_replace('/[^\d,\.]/u', '', (string) $valor);
-
-        if (str_contains($valor, ',')) {
-            $valor = str_replace('.', '', $valor);
-            $valor = str_replace(',', '.', $valor);
+        if (! is_string($valor)) {
+            return $valor;
         }
 
-        return is_numeric($valor) ? $valor : null;
+        $normalizedValue = preg_replace('/(?:R\$|\s)/u', '', $valor);
+
+        if (str_contains($normalizedValue, ',')) {
+            $normalizedValue = str_replace('.', '', $normalizedValue);
+            $normalizedValue = str_replace(',', '.', $normalizedValue);
+        }
+
+        return is_numeric($normalizedValue) ? $normalizedValue : $valor;
+    }
+
+    private function documentRule(mixed $document): CpfOrCnpj|string
+    {
+        if (! config('features.cpf_lookup.enabled') && is_string($document) && strlen($document) === 11) {
+            return 'regex:/^[0-9]{11}$/';
+        }
+
+        return new CpfOrCnpj;
     }
 }

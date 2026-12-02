@@ -238,8 +238,8 @@
 @endphp
 
 
-<div id="dashboardThemeRoot" class="dashboard-shell" data-dashboard-theme="light">
-    <div class="container-fluid px-3 px-lg-4 py-4">
+<div id="dashboardThemeRoot" class="dashboard-shell company-leads-page dashboard-overview" data-dashboard-theme="light">
+    <div class="container-fluid px-3 px-lg-4 py-4 company-dashboard-content">
         <x-dashboard-realtime-notice />
         @if (session('success'))
             <div class="alert alert-success rounded-4 border-0 shadow-sm" role="status" aria-live="polite">
@@ -271,10 +271,10 @@
         @endif
 
         {{-- Cabeçalho moderno --}}
-        <div class="d-flex flex-column flex-xl-row justify-content-between align-items-xl-center gap-3 mb-4">
+        <div class="company-page-heading d-flex flex-column flex-xl-row justify-content-between align-items-xl-center gap-3 mb-4">
             <div>
-                <span class="badge text-bg-primary-subtle text-primary border border-primary-subtle mb-2">
-                    Dashboard da imobiliária
+                <span class="ops-eyebrow"><i class="bi bi-grid-1x2" aria-hidden="true"></i>
+                    {{ \App\Support\BrandingText::choose('Dashboard da imobiliária', 'Dashboard da empresa') }}
                 </span>
 
                 <h1 class="h2 fw-bold mb-1">
@@ -304,386 +304,97 @@
         </div>
 
         {{-- Bloco principal superior --}}
-        <div class="row g-4 mb-4">
-
-            {{-- Hero principal --}}
-            <div class="col-12 col-xl-7">
-                <div class="card border-0 shadow-sm rounded-5 dashboard-hero-card h-100 text-white">
-                    <div class="card-body p-4 p-lg-5 position-relative">
-                        <div class="row g-4 align-items-end">
-                            <div class="col-12 col-lg-8">
-                                <span class="badge bg-white text-primary mb-3">
-                                    CRM operacional
-                                </span>
-
-                                <h2 class="display-6 fw-bold dashboard-hero-title mb-3">
-                                    Leads organizados para atendimento rápido.
-                                </h2>
-
-                                <p class="text-white-50 mb-4">
-                                    Use este painel para acompanhar entradas, filtrar origens e manter o processo comercial mais simples.
-                                </p>
-
-                                <div class="d-flex flex-wrap gap-2">
-                                    <span class="badge bg-white bg-opacity-10 border border-white border-opacity-25 py-2 px-3">
-                                        {{ $totalLeads }} leads totais
-                                    </span>
-
-                                    <span class="badge bg-white bg-opacity-10 border border-white border-opacity-25 py-2 px-3">
-                                        {{ $recentLeads }} recentes
-                                    </span>
-
-                                    <span class="badge bg-white bg-opacity-10 border border-white border-opacity-25 py-2 px-3">
-                                        {{ $withPhone }} com telefone
-                                    </span>
-                                </div>
-                            </div>
-
-                            <div class="col-12 col-lg-4">
-                                <div class="bg-white bg-opacity-10 rounded-4 p-3 border border-white border-opacity-25">
-                                    <div class="small text-white-50 mb-1">
-                                        Última entrada
-                                    </div>
-
-                                    <div class="fw-bold">
-                                        {{ $latestLeadAt ? $latestLeadAt->format('d/m/Y H:i') : 'Sem leads cadastrados' }}
-                                    </div>
-
-                                    <hr class="border-white border-opacity-25">
-
-                                    <div class="small text-white-50 mb-1">
-                                        Origem exibida
-                                    </div>
-
-                                    <span class="badge text-bg-success">
-                                        Formulários do sistema
-                                    </span>
-                                </div>
-                            </div>
-                        </div>
+        <div class="ops-overview">
+            <section class="ops-intro" aria-labelledby="company-overview-title">
+                <div>
+                    <span class="ops-eyebrow"><i class="bi bi-building" aria-hidden="true"></i>{{ \App\Support\BrandingText::choose('Sua imobiliária', 'Sua empresa') }}</span>
+                    <h2 id="company-overview-title">{{ $company->name }}</h2>
+                    <p>Consulte as solicitações recebidas, acompanhe os resultados e mantenha os contatos da sua carteira em dia.</p>
+                </div>
+                <div class="ops-intro__footer">
+                    <dl class="ops-last-entry">
+                        <dt>Última solicitação recebida</dt>
+                        <dd>{{ $latestLeadAt ? $latestLeadAt->copy()->setTimezone('America/Sao_Paulo')->format('d/m/Y H:i') : 'Sem leads cadastrados' }}</dd>
+                    </dl>
+                    <a href="#leads-section" class="ops-text-link">Ver lista de leads <i class="bi bi-arrow-down" aria-hidden="true"></i></a>
+                </div>
+            </section>
+            <section class="ops-action-panel" aria-labelledby="company-access-title">
+                <div class="ops-panel-heading">
+                    <div>
+                        <h2 id="company-access-title">Compartilhar formulário</h2>
+                        <p>Envie o link e a chave para receber novas solicitações.</p>
+                    </div>
+                    <span class="ops-status {{ $leadFormAvailable && $leadAccessCodeAvailable ? '' : 'ops-status--unavailable' }}">
+                        <i class="bi {{ $leadFormAvailable && $leadAccessCodeAvailable ? 'bi-check-circle' : 'bi-dash-circle' }}" aria-hidden="true"></i>{{ $leadFormAvailable && $leadAccessCodeAvailable ? 'Ativa' : 'Indisponível' }}
+                    </span>
+                </div>
+                <div>
+                    <label for="dashboardLeadAccessCode" class="ops-field-label">Chave de acesso</label>
+                    <div class="input-group">
+                        <input type="text" class="form-control fw-bold text-uppercase access-code-box" value="{{ $leadAccessCode ?? '' }}" readonly id="dashboardLeadAccessCode" @disabled(! $leadAccessCodeAvailable)>
+                        <button class="btn btn-primary" type="button" id="dashboardLeadAccessCodeCopyButton" @disabled(! $leadAccessCodeAvailable)>Copiar</button>
                     </div>
                 </div>
-            </div>
-
-
-            {{-- Acesso rápido --}}
-            <div class="col-12 col-xl-5">
-                <div class="card border-0 shadow-sm rounded-5 h-100">
-                    <div class="card-body p-4 p-lg-5">
-                        <div class="d-flex justify-content-between align-items-start gap-3 mb-3">
-                            <div>
-                                <span class="badge text-bg-dark mb-2">
-                                    Acesso rápido
-                                </span>
-
-                                <h2 class="h4 fw-bold mb-1">
-                                    Chave da imobiliária
-                                </h2>
-
-                                <p class="text-muted small mb-0">
-                                    Compartilhe a chave junto com o link da página de simulação.
-                                </p>
-                            </div>
-
-                            <span class="badge {{ $leadAccessCodeAvailable ? 'text-bg-success' : 'text-bg-danger' }}">
-                                {{ $leadAccessCodeAvailable ? 'Ativa' : 'Indisponível' }}
-                            </span>
-                        </div>
-
-                        <label class="form-label small text-muted">
-                            Chave de acesso
-                        </label>
-
-                        <div class="input-group input-group-lg mb-3">
-                            <input
-                                type="text"
-                                class="form-control fw-bold text-uppercase access-code-box"
-                                value="{{ $leadAccessCode ?? '' }}"
-                                readonly
-                                id="dashboardLeadAccessCode"
-                                @disabled(!$leadAccessCodeAvailable)
-                            >
-
-                            <button
-                                class="btn btn-primary"
-                                type="button"
-                                id="dashboardLeadAccessCodeCopyButton"
-                                @disabled(!$leadAccessCodeAvailable)
-                            >
-                                Copiar
-                            </button>
-                        </div>
-
-                        <label class="form-label small text-muted">
-                            Página de simulação
-                        </label>
-
-                        <div class="input-group mb-3">
-                            <input
-                                type="text"
-                                class="form-control"
-                                value="{{ $leadFormUrl ?? '' }}"
-                                readonly
-                                id="dashboardLeadFormLink"
-                                @disabled(!$leadFormAvailable)
-                            >
-
-                            <button
-                                class="btn btn-outline-primary"
-                                type="button"
-                                id="dashboardLeadFormCopyButton"
-                                @disabled(!$leadFormAvailable)
-                            >
-                                Copiar link
-                            </button>
-                        </div>
-
-                        <div class="d-flex flex-wrap gap-2 align-items-center">
-                            <a
-                                href="{{ $leadFormUrl ?? '#' }}"
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                class="btn btn-outline-dark {{ $leadFormAvailable ? '' : 'disabled' }}"
-                                id="dashboardLeadFormOpenButton"
-                                @if (!$leadFormAvailable) aria-disabled="true" tabindex="-1" @endif
-                            >
-                                Abrir página
-                            </a>
-
-                            <span id="dashboardLeadFormCopyStatus" class="small {{ $leadFormAvailable ? 'text-muted' : 'text-danger' }}">
-                                {{ $leadFormAvailable ? 'Envie o link e a chave para quem for preencher.' : 'Página indisponível.' }}
-                            </span>
-                        </div>
+                <div>
+                    <label for="dashboardLeadFormLink" class="ops-field-label">Página de simulação</label>
+                    <div class="input-group">
+                        <input type="text" class="form-control" value="{{ $leadFormUrl ?? '' }}" readonly id="dashboardLeadFormLink" @disabled(! $leadFormAvailable)>
+                        <button class="btn btn-outline-primary" type="button" id="dashboardLeadFormCopyButton" @disabled(! $leadFormAvailable)>Copiar link</button>
                     </div>
                 </div>
-            </div>
-
+                <div class="ops-action-panel__footer">
+                    <a href="{{ $leadFormUrl ?? '#' }}" target="_blank" rel="noopener noreferrer" class="btn btn-outline-primary {{ $leadFormAvailable ? '' : 'disabled' }}" id="dashboardLeadFormOpenButton" @if (! $leadFormAvailable) aria-disabled="true" tabindex="-1" @endif>
+                        Abrir página <i class="bi bi-arrow-up-right ms-1" aria-hidden="true"></i>
+                    </a>
+                    <span id="dashboardLeadFormCopyStatus" role="status" class="small {{ $leadFormAvailable ? 'text-muted' : 'text-danger' }}">{{ $leadFormAvailable ? 'Envie o link e a chave para quem for preencher.' : 'Página indisponível.' }}</span>
+                </div>
+            </section>
         </div>
 
+        <section class="ops-metrics company-metrics" aria-label="Indicadores da carteira">
+            <x-dashboard-metric label="Leads na base" :value="$totalLeads" detail="leads disponíveis" icon="bi-people" />
+            <x-dashboard-metric label="Novos" :value="$newLeads" detail="em fase inicial" icon="bi-inbox" />
+            <x-dashboard-metric label="Com telefone" :value="$withPhone" detail="contatos informados" icon="bi-telephone" tone="positive" />
+            <x-dashboard-metric label="Recentes" :value="$recentLeads" detail="últimos 7 dias" icon="bi-calendar3" />
+        </section>
 
-
-        {{-- Métricas --}}
-        <div class="row g-3 mb-4">
-            <div class="col-6 col-xl-3">
-                <div class="card border-0 shadow-sm rounded-4 dashboard-stat-card h-100">
-                    <div class="card-body">
-                        <div class="d-flex justify-content-between align-items-start mb-3">
-                            <span class="badge text-bg-primary-subtle text-primary">
-                                Base
-                            </span>
-                            <span class="text-primary fw-bold">●</span>
-                        </div>
-
-                        <div class="h2 fw-bold mb-0">
-                            {{ $totalLeads }}
-                        </div>
-
-                        <div class="text-muted small">
-                            leads disponíveis
-                        </div>
-                    </div>
-                </div>
+        <details class="ops-secondary">
+            <summary><i class="bi bi-bar-chart-line" aria-hidden="true"></i>Resumo e tags da base <span>Contatos, segmentação e guia rápido</span></summary>
+            <div class="base-summary">
+                <section>
+                    <h2>Contatos da base</h2>
+                    <dl class="base-summary__metrics">
+                        @foreach (['Com telefone' => $withPhone, 'Sem telefone' => $withoutPhone, 'Entradas em 7 dias' => $recentLeads] as $label => $value)
+                            <div><dt>{{ $label }}</dt><dd>{{ $value }}</dd></div>
+                        @endforeach
+                    </dl>
+                </section>
+                <section>
+                    <h2>Tags com maior volume</h2>
+                    @forelse ($topTags as $tag => $count)
+                        <a class="base-summary__tag" href="{{ request()->fullUrlWithQuery(['tag' => $tag, 'page' => 1]) }}#leads-section"
+                            @if ($selectedTag === $tag) aria-current="true" @endif>
+                            <span>{{ $tag }}</span>
+                            <strong>{{ $count }} {{ $count == 1 ? 'lead' : 'leads' }}</strong>
+                            <i class="bi bi-arrow-right-short" aria-hidden="true"></i>
+                        </a>
+                    @empty
+                        <p>As tags aparecerão aqui assim que existirem leads segmentados.</p>
+                    @endforelse
+                </section>
+                <section class="base-summary__guide">
+                    <h2>Guia rápido</h2>
+                    <ol>
+                        <li><strong>Compartilhe a chave</strong><span>Envie a chave e o link da simulação para sua equipe.</span></li>
+                        <li><strong>Acompanhe novos leads</strong><span>Consulte as solicitações recebidas na lista abaixo.</span></li>
+                        <li><strong>Filtre por tag ou nome</strong><span>Use os filtros da lista para localizar um contato.</span></li>
+                    </ol>
+                </section>
             </div>
+        </details>
 
-            <div class="col-6 col-xl-3">
-                <div class="card border-0 shadow-sm rounded-4 dashboard-stat-card h-100">
-                    <div class="card-body">
-                        <div class="d-flex justify-content-between align-items-start mb-3">
-                            <span class="badge text-bg-success-subtle text-success">
-                                Novos
-                            </span>
-                            <span class="text-success fw-bold">●</span>
-                        </div>
-
-                        <div class="h2 fw-bold mb-0">
-                            {{ $newLeads }}
-                        </div>
-
-                        <div class="text-muted small">
-                            em fase inicial
-                        </div>
-                    </div>
-                </div>
-            </div>
-
-            <div class="col-6 col-xl-3">
-                <div class="card border-0 shadow-sm rounded-4 dashboard-stat-card h-100">
-                    <div class="card-body">
-                        <div class="d-flex justify-content-between align-items-start mb-3">
-                            <span class="badge text-bg-info-subtle text-info">
-                                Contato
-                            </span>
-                            <span class="text-info fw-bold">●</span>
-                        </div>
-
-                        <div class="h2 fw-bold mb-0">
-                            {{ $withPhone }}
-                        </div>
-
-                        <div class="text-muted small">
-                            com telefone
-                        </div>
-                    </div>
-                </div>
-            </div>
-
-            <div class="col-6 col-xl-3">
-                <div class="card border-0 shadow-sm rounded-4 dashboard-stat-card h-100">
-                    <div class="card-body">
-                        <div class="d-flex justify-content-between align-items-start mb-3">
-                            <span class="badge text-bg-warning-subtle text-warning">
-                                Recentes
-                            </span>
-                            <span class="text-warning fw-bold">●</span>
-                        </div>
-
-                        <div class="h2 fw-bold mb-0">
-                            {{ $recentLeads }}
-                        </div>
-
-                        <div class="text-muted small">
-                            últimos 7 dias
-                        </div>
-                    </div>
-                </div>
-            </div>
-        </div>
-
-
-        {{-- Cards operacionais superiores --}}
-        <div class="row g-4 mb-4">
-
-            {{-- Resumo operacional --}}
-            <div class="col-12 col-xl-4">
-                <div class="card border-0 shadow-sm rounded-5 h-100">
-                    <div class="card-body p-4">
-                        <span class="badge text-bg-dark mb-2">
-                            Operação
-                        </span>
-
-                        <h2 class="h5 fw-bold mb-3">
-                            Resumo da base
-                        </h2>
-
-                        <div class="vstack gap-3">
-                            <div class="d-flex justify-content-between align-items-center border-bottom pb-3">
-                                <div>
-                                    <div class="fw-semibold">Com telefone</div>
-                                    <div class="small text-muted">Prontos para contato direto</div>
-                                </div>
-                                <span class="badge text-bg-success rounded-pill">{{ $withPhone }}</span>
-                            </div>
-
-                            <div class="d-flex justify-content-between align-items-center border-bottom pb-3">
-                                <div>
-                                    <div class="fw-semibold">Sem telefone</div>
-                                    <div class="small text-muted">Precisam de complemento</div>
-                                </div>
-                                <span class="badge text-bg-warning rounded-pill">{{ $withoutPhone }}</span>
-                            </div>
-
-                            <div class="d-flex justify-content-between align-items-center">
-                                <div>
-                                    <div class="fw-semibold">Últimos 7 dias</div>
-                                    <div class="small text-muted">Entradas recentes</div>
-                                </div>
-                                <span class="badge text-bg-primary rounded-pill">{{ $recentLeads }}</span>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            </div>
-
-            {{-- Tags principais --}}
-            <div class="col-12 col-xl-4">
-                <div class="card border-0 shadow-sm rounded-5 h-100">
-                    <div class="card-body p-4">
-                        <span class="badge text-bg-secondary mb-2">
-                            Segmentação
-                        </span>
-
-                        <h2 class="h5 fw-bold mb-3">
-                            Tags com maior volume
-                        </h2>
-
-                        <div class="list-group list-group-flush">
-                            @forelse ($topTags as $tag => $count)
-                                <a
-                                    href="{{ request()->fullUrlWithQuery(['tag' => $tag, 'page' => 1]) }}#leads-section"
-                                    class="list-group-item list-group-item-action d-flex justify-content-between align-items-center px-0 {{ $selectedTag === $tag ? 'active px-3 rounded-3' : '' }}"
-                                >
-                                    <div>
-                                        <div class="fw-semibold">{{ $tag }}</div>
-                                        <div class="small {{ $selectedTag === $tag ? 'text-white-50' : 'text-muted' }}">
-                                            Leads desta origem
-                                        </div>
-                                    </div>
-
-                                    <span class="badge {{ $selectedTag === $tag ? 'text-bg-light text-primary' : 'text-bg-primary' }} rounded-pill">
-                                        {{ $count }}
-                                    </span>
-                                </a>
-                            @empty
-                                <p class="text-muted small mb-0">
-                                    As tags aparecerão aqui assim que existirem leads segmentados.
-                                </p>
-                            @endforelse
-                        </div>
-                    </div>
-                </div>
-            </div>
-
-            {{-- Ajuda rápida --}}
-            <div class="col-12 col-xl-4">
-                <div class="card border-0 shadow-sm rounded-5 h-100">
-                    <div class="card-body p-4">
-                        <span class="badge text-bg-info mb-2">
-                            Guia rápido
-                        </span>
-
-                        <h2 class="h5 fw-bold mb-3">
-                            Como usar este painel
-                        </h2>
-
-                        <div class="vstack gap-3">
-                            <div class="d-flex gap-3">
-                                <span class="badge rounded-circle text-bg-primary d-flex align-items-center justify-content-center" style="width: 28px; height: 28px;">
-                                    1
-                                </span>
-                                <div>
-                                    <div class="fw-semibold">Compartilhe a chave</div>
-                                    <div class="small text-muted">Envie a chave e o link da simulação para sua equipe.</div>
-                                </div>
-                            </div>
-
-                            <div class="d-flex gap-3">
-                                <span class="badge rounded-circle text-bg-primary d-flex align-items-center justify-content-center" style="width: 28px; height: 28px;">
-                                    2
-                                </span>
-                                <div>
-                                    <div class="fw-semibold">Acompanhe novos leads</div>
-                                    <div class="small text-muted">Os leads captados aparecerão nesta fila comercial.</div>
-                                </div>
-                            </div>
-
-                            <div class="d-flex gap-3">
-                                <span class="badge rounded-circle text-bg-primary d-flex align-items-center justify-content-center" style="width: 28px; height: 28px;">
-                                    3
-                                </span>
-                                <div>
-                                    <div class="fw-semibold">Filtre por tag ou nome</div>
-                                    <div class="small text-muted">Use os filtros para localizar leads rapidamente.</div>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            </div>
-        </div>
-
-
-        {{-- Área principal da lista de leads --}}
-        <div class="row g-4">
+        <div class="row g-4 company-directory">
             <div class="col-12">
 
                 {{-- Filtros --}}
@@ -713,7 +424,7 @@
                             <div class="lead-filter-panel__result" role="status" aria-live="polite">
                                 <span class="lead-filter-panel__result-value">{{ $filteredLeads }}</span>
                                 <span class="lead-filter-panel__result-label">lead(s)</span>
-                                <small>{{ $isFiltering ? 'na seleção atual' : 'na base da imobiliária' }}</small>
+                                <small>{{ $isFiltering ? 'na seleção atual' : \App\Support\BrandingText::choose('na base da imobiliária', 'na base da empresa') }}</small>
                             </div>
                         </header>
 
@@ -901,8 +612,8 @@
                                 $leadPhone = $lead->tel ?: 'Telefone não informado';
                                 $leadCity = $lead->endereco?->cidade_imovel ?? 'Cidade não informada';
 
-                                $leadDate = $lead->created_at ? $lead->created_at->format('d/m/Y') : 'Sem data';
-                                $leadTime = $lead->created_at ? $lead->created_at->format('H:i') : '--:--';
+                                $leadDate = $lead->created_at ? $lead->created_at->copy()->setTimezone('America/Sao_Paulo')->format('d/m/Y') : 'Sem data';
+                                $leadTime = $lead->created_at ? $lead->created_at->copy()->setTimezone('America/Sao_Paulo')->format('H:i') : '--:--';
 
                                 $statusKey = \Illuminate\Support\Str::slug($lead->status ?: 'novo');
                                 $statusLabel = $statusLabels[$statusKey] ?? ucfirst(str_replace('-', ' ', $statusKey));
@@ -953,20 +664,20 @@
                                     && $leadLoversFailure['fields'] !== [];
                             @endphp
 
-                            <article class="card border-0 shadow-sm rounded-5 lead-card lead-list-item {{ $leadTone['card'] }}">
+                            <article aria-labelledby="company-lead-name-{{ $lead->id }}" class="card border-0 shadow-sm rounded-5 lead-card lead-list-item {{ $leadTone['card'] }}">
                                 <div class="card-body p-3 p-lg-4">
 
-                                    <div class="row g-3 align-items-center">
+                                    <div class="row g-3 align-items-center company-lead-summary">
 
                                         {{-- Identificação --}}
-                                        <div class="col-12 col-md-6 col-xl-3">
+                                        <div class="company-lead-identity col-12 col-md-6 col-xl-3">
                                             <div class="d-flex align-items-center gap-3">
                                                 <div class="lead-avatar rounded-4 bg-primary text-white d-flex align-items-center justify-content-center fw-bold">
                                                     {{ $leadInitials ?: 'L' }}
                                                 </div>
 
                                                 <div class="min-w-0">
-                                                    <h3 class="h6 fw-bold mb-1 text-truncate">
+                                                    <h3 id="company-lead-name-{{ $lead->id }}" class="h6 fw-bold mb-1 text-truncate">
                                                         {{ $leadName }}
                                                     </h3>
 
@@ -978,7 +689,7 @@
                                         </div>
 
                                         {{-- E-mail --}}
-                                        <div class="col-12 col-md-6 col-xl-3">
+                                        <div class="company-lead-email col-12 col-md-6 col-xl-3">
                                             <div class="small text-muted">E-mail</div>
 
                                             @if ($lead->email)
@@ -993,7 +704,7 @@
                                         </div>
 
                                         {{-- Telefone --}}
-                                        <div class="col-6 col-md-3 col-xl-2">
+                                        <div class="company-lead-phone col-6 col-md-3 col-xl-2">
                                             <div class="small text-muted">Telefone</div>
 
                                             <div class="fw-semibold text-truncate">
@@ -1002,7 +713,7 @@
                                         </div>
 
                                         {{-- Entrada --}}
-                                        <div class="col-6 col-md-3 col-xl-1">
+                                        <div class="company-lead-entry col-6 col-md-3 col-xl-1">
                                             <div class="small text-muted">Entrada</div>
 
                                             <div class="fw-semibold">
@@ -1015,7 +726,7 @@
                                         </div>
 
                                         {{-- Tag oficial do lead --}}
-                                        <div class="col-12 col-md-4 col-xl-2">
+                                        <div class="company-lead-tag col-12 col-md-4 col-xl-2">
                                             <div class="d-flex flex-wrap gap-2 justify-content-start justify-content-xl-end">
 
                                                 @if ($officialLeadTag)
@@ -1040,7 +751,7 @@
                                         </div>
 
                                         {{-- Botão --}}
-                                        <div class="col-12 col-md-2 col-xl-1">
+                                        <div class="company-lead-actions col-12 col-md-2 col-xl-1">
                                             <button
                                                 type="button"
                                                 class="btn btn-sm {{ $leadLoversFailureIsCorrectable ? 'btn-danger leadlovers-correction-trigger' : 'btn-outline-primary' }} w-100 text-nowrap"
@@ -1056,19 +767,28 @@
                                                 ></i>
                                                 {{ $leadLoversFailureIsCorrectable ? 'Corrigir' : 'Editar' }}
                                             </button>
+                                            @can('viewAnalyses', $lead)
+                                                <a href="{{ route('insurance-analyses.lead', $lead) }}" class="btn btn-sm btn-outline-primary w-100 text-nowrap">
+                                                    Ver análises
+                                                </a>
+                                            @endcan
                                         </div>
 
                                     </div>
 
-                                    <div class="d-flex flex-wrap align-items-center gap-2 mt-3 pt-3 border-top">
+                                    <div class="company-lead-sync d-flex flex-wrap align-items-center gap-2 mt-3 pt-3 border-top">
                                         <span class="small text-muted">
                                             LeadLovers:
                                         </span>
                                         @include('partials.leadlovers-sync-status', [
                                             'lead' => $lead,
                                             'failure' => $leadLoversFailure,
+                                            'showLeadLoversFailureMessage' => true,
+                                            'leadLoversFailureMessageMode' => 'compact',
                                         ])
                                     </div>
+
+                                    @include('partials.lead-analysis-processing')
 
                                     @include('partials.rejected-lead-retention-notice', [
                                         'lead' => $lead,
@@ -1152,19 +872,10 @@
             return mb_strtolower(trim($tag)) === $companyTagName;
         });
 
-    $lastAnalysis = $insuranceAnalysisEnabled
-        ? $lead->insuranceAnalyses()
-            ->latest('created_at')
-            ->first()
-        : null;
-
     $lastLeadUpdate = collect([
         $lead->updated_at,
         optional($lead->endereco)->updated_at,
     ])->filter()->max();
-
-    $canReanalyze = $insuranceAnalysisEnabled
-        && $lead->canRequestReanalysis();
 
     $isLeadValidationContext = filled($firstInvalidLeadField)
         && $leadContextId === (string) $lead->id;
@@ -1180,45 +891,35 @@
         && $leadLoversCorrectionContextId === (string) $lead->id;
 @endphp
 <div
-    class="modal fade lead-details-modal"
+    class="modal fade lead-details-modal dashboard-modal dashboard-modal--lead"
     id="leadModal{{ $lead->id }}"
     tabindex="-1"
     aria-labelledby="leadModalLabel{{ $lead->id }}"
+    aria-describedby="leadModalDescription{{ $lead->id }}"
     aria-hidden="true"
 >
     <div class="modal-dialog modal-xl modal-dialog-scrollable modal-dialog-centered">
-        <div class="modal-content rounded-5 border-0 shadow-lg">
+        <div class="modal-content">
 
-            <div class="modal-header border-0 pb-0">
-                <div>
-                    <div class="d-flex flex-wrap gap-2 mb-2">
-                        <span class="badge {{ $statusBadge }}">
-                            {{ $statusLabel }}
-                        </span>
-                        @include('partials.leadlovers-sync-status', [
-                            'lead' => $lead,
-                            'failure' => $leadLoversFailure,
-                        ])
-                    </div>
+            <x-dashboard-modal-heading :title="$leadName" :title-id="'leadModalLabel'.$lead->id"
+                :description-id="'leadModalDescription'.$lead->id" eyebrow="Dados do lead">
+                <x-slot:description>Entrada em {{ $lead->created_at ? $lead->created_at->copy()->setTimezone('America/Sao_Paulo')->format('d/m/Y H:i') : 'data não informada' }}</x-slot:description>
+                <span class="badge {{ $statusBadge }}">
+                    {{ $statusLabel }}
+                </span>
+                @include('partials.leadlovers-sync-status', [
+                    'lead' => $lead,
+                    'failure' => $leadLoversFailure,
+                    'showLeadLoversFailureMessage' => false,
+                ])
+            </x-dashboard-modal-heading>
 
-                    <h5 class="modal-title fw-bold" id="leadModalLabel{{ $lead->id }}">
-                        {{ $leadName }}
-                    </h5>
-
-                    <p class="text-muted small mb-0">
-                        Entrada em {{ $lead->created_at ? $lead->created_at->format('d/m/Y H:i') : 'data não informada' }}
-                    </p>
-                </div>
-
-                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button>
-            </div>
-
-            <div class="modal-body p-4">
-
-                <ul class="nav nav-pills mb-4" role="tablist">
+            <div class="dashboard-modal-tabs">
+                <ul class="nav nav-pills mb-4" role="tablist" aria-label="Seções do lead">
                     <li class="nav-item" role="presentation">
                         <button
                             id="lead-data-tab-{{ $lead->id }}"
+                            data-dashboard-editor-tab
                             class="nav-link active"
                             data-bs-toggle="pill"
                             data-bs-target="#lead-data-pane-{{ $lead->id }}"
@@ -1246,24 +947,10 @@
                         </button>
                     </li>
 
-                    @if ($insuranceAnalysisEnabled)
-                        <li class="nav-item" role="presentation">
-                            <button
-                                id="lead-reanalysis-tab-{{ $lead->id }}"
-                                class="nav-link"
-                                data-bs-toggle="pill"
-                                data-bs-target="#lead-reanalysis-pane-{{ $lead->id }}"
-                                type="button"
-                                role="tab"
-                                aria-controls="lead-reanalysis-pane-{{ $lead->id }}"
-                                aria-selected="false"
-                            >
-                                Reanálise
-                            </button>
-                        </li>
-                    @endif
                 </ul>
+            </div>
 
+            <div class="modal-body">
                 <div class="tab-content">
 
                     {{-- Aba 1: dados editáveis --}}
@@ -1320,16 +1007,16 @@
                         role="tabpanel"
                         aria-labelledby="lead-tags-tab-{{ $lead->id }}"
                     >
-                        <div class="card border rounded-4">
+                        <div class="card dashboard-modal-section">
                             <div class="card-body">
                                 <div class="d-flex justify-content-between align-items-start gap-3 mb-3">
                                     <div>
-                                        <h6 class="fw-bold mb-1">
+                                        <h3 class="mb-1">
                                             Tags do lead
-                                        </h6>
+                                        </h3>
 
                                         <p class="text-muted small mb-0">
-                                            As tags são exibidas apenas para consulta. A alteração de tags será feita pelo corretor no painel administrativo.
+                                            {{ \App\Support\BrandingText::choose('As tags são exibidas apenas para consulta. A alteração de tags será feita pelo corretor no painel administrativo.', 'As tags são exibidas apenas para consulta. A alteração será feita pela equipe da concessionária no painel administrativo.') }}
                                         </p>
                                     </div>
 
@@ -1353,56 +1040,14 @@
                         </div>
                     </div>
 
-                    @if ($insuranceAnalysisEnabled)
-                        {{-- Aba 3: reanálise --}}
-                        <div
-                            class="tab-pane fade"
-                            id="lead-reanalysis-pane-{{ $lead->id }}"
-                            role="tabpanel"
-                            aria-labelledby="lead-reanalysis-tab-{{ $lead->id }}"
-                        >
-                        @if ($canReanalyze)
-                            <div class="alert alert-success rounded-4">
-                                <strong>Reanálise liberada.</strong>
-                                Este lead possui alterações salvas depois da última análise.
-                            </div>
-
-                            <form
-                                method="POST"
-                                action="{{ route('dashboard.leads.reanalyze', $lead) }}"
-                                id="leadReanalyzeForm{{ $lead->id }}"
-                            >
-                                @csrf
-
-                                <button type="submit" class="btn btn-warning">
-                                    Solicitar reanálise
-                                </button>
-                            </form>
-                        @else
-                            <div class="alert alert-info rounded-4">
-                                <strong>Reanálise bloqueada.</strong>
-                                Para solicitar uma nova análise, altere algum dado do lead e clique em
-                                <strong>Salvar alterações</strong>.
-                            </div>
-
-                            @if ($lastAnalysis)
-                                <p class="text-muted small mb-0">
-                                    Última análise registrada em:
-                                    {{ $lastAnalysis->created_at->format('d/m/Y H:i') }}
-                                </p>
-                            @else
-                                <p class="text-muted small mb-0">
-                                    Nenhuma análise anterior foi encontrada para este lead.
-                                </p>
-                            @endif
-                        @endif
-                        </div>
-                    @endif
                 </div>
             </div>
             
 
-            <div class="modal-footer border-0 pt-0">
+            <div class="modal-footer dashboard-modal-footer">
+                @if (! $leadLoversFailureIsCorrectable)
+                    <p class="dashboard-modal-footer__hint"><i class="bi bi-pencil-square" aria-hidden="true"></i>Revise os dados antes de salvar.</p>
+                @endif
                 @if (! $leadLoversFailureIsCorrectable)
                     <button
                         type="submit"

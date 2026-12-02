@@ -1,4 +1,6 @@
 import { buildDepartmentPayload } from './company-departments';
+import { initializeEditDepartments } from './company-edit-departments.js';
+import { initializeCompanyPasswordModal } from './company-password-modal.js';
 
 const onlyNumbers = (value, limit) => String(value ?? '')
     .replace(/\D/g, '')
@@ -261,12 +263,21 @@ if (editModalElement) {
     const editCep = editModalElement.querySelector('[data-company-cep-input]');
     const editCity = editModalElement.querySelector('#edit-company-city');
     const editState = editModalElement.querySelector('#edit-company-state');
+    const editTokioCode = editModalElement.querySelector('[name="tokio_partner_code"]');
+    const editPortoCode = editModalElement.querySelector('[name="porto_partner_code"]');
     const editStatus = editModalElement.querySelector('#edit-company-status');
     const validationSummary = editModalElement.querySelector('.company-modal-validation');
+    const departmentsByCompany = JSON.parse(document.querySelector('#edit-company-department-data')?.textContent ?? '{}');
+    const populateDepartments = initializeEditDepartments(editForm);
+    const editButtons = [...document.querySelectorAll('[data-company-edit]')];
+    const selectPasswordCompany = initializeCompanyPasswordModal(editModalElement, editButtons);
 
     const clearServerValidation = () => {
         validationSummary?.setAttribute('hidden', '');
-        editForm?.querySelectorAll('.is-invalid').forEach((field) => field.classList.remove('is-invalid'));
+        editForm?.querySelectorAll('.is-invalid').forEach((field) => {
+            field.classList.remove('is-invalid');
+            field.removeAttribute('aria-invalid');
+        });
     };
 
     const populateEditForm = (button, preserveSubmittedValues = false) => {
@@ -275,6 +286,7 @@ if (editModalElement) {
         }
 
         editForm.action = button.dataset.companyUpdateUrl;
+        selectPasswordCompany(button);
 
         if (editCompanyId) {
             editCompanyId.value = button.dataset.companyId;
@@ -289,6 +301,7 @@ if (editModalElement) {
         }
 
         clearServerValidation();
+        populateDepartments(departmentsByCompany[button.dataset.companyId] ?? []);
 
         if (editName) {
             editName.value = button.dataset.companyName ?? '';
@@ -318,12 +331,18 @@ if (editModalElement) {
             editState.value = button.dataset.companyState ?? '';
         }
 
+        if (editTokioCode) {
+            editTokioCode.value = button.dataset.companyTokioCode ?? '';
+        }
+
+        if (editPortoCode) {
+            editPortoCode.value = button.dataset.companyPortoCode ?? '';
+        }
+
         if (editStatus) {
             editStatus.value = button.dataset.companyStatus === '0' ? '0' : '1';
         }
     };
-
-    const editButtons = [...document.querySelectorAll('[data-company-edit]')];
 
     editButtons.forEach((button) => {
         button.addEventListener('click', () => populateEditForm(button));
@@ -712,7 +731,7 @@ if (registrationForm) {
         }
 
         if (submitLabel) {
-            submitLabel.textContent = 'Cadastrar imobiliária';
+            submitLabel.textContent = document.body.dataset.brand === 'tcc' ? 'Cadastrar empresa' : 'Cadastrar imobiliária';
         }
     };
 

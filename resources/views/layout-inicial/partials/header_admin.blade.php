@@ -29,14 +29,9 @@
         ->map(fn ($part) => mb_strtoupper(mb_substr($part, 0, 1)))
         ->implode('');
 
-    /*
-    |--------------------------------------------------------------------------
-    | Notificações
-    |--------------------------------------------------------------------------
-    | Por enquanto usa os leads novos enviados pelo CorretorDashboardController.
-    */
-
-    $notificationCount = $dashboardStats['newLeads'] ?? 0;
+    $notificationCount = $adminUser && \Illuminate\Support\Facades\Gate::forUser($adminUser)->allows('view-leads')
+        ? app(\App\Services\Dashboard\LeadNotifications::class)->count($adminUser)
+        : 0;
 
     $insuranceAnalysisEnabled = (bool) config(
         'features.insurance_analysis.enabled',
@@ -57,9 +52,7 @@
         ? route('admin.leads.index')
         : ($dashboardRoute !== '#' ? $dashboardRoute . '#leads-section' : '#');
 
-    $analisesRoute = Route::has('admin.insurance-analyses.index')
-        ? route('admin.insurance-analyses.index')
-        : (Route::has('insurance-analyses.index') ? route('insurance-analyses.index') : '#');
+    $analisesRoute = route('Dashboard-Admin').'#leads-section';
 
     $equipeRoute = Route::has('admin.config-equipe.index')
         ? route('admin.config-equipe.index')
@@ -82,20 +75,13 @@
     $operationLabel = $brandProfile === 'client'
         ? 'Operação ativa'
         : 'Sistema operacional';
-    $currentSectionLabel = match (true) {
-        request()->routeIs('admin.imobiliarias.*') => 'Imobiliárias',
-        request()->routeIs('admin.insurance-analyses.*') => 'Propostas',
-        request()->routeIs('admin.config-equipe.*') => 'Equipe',
-        default => 'Central de leads',
-    };
 @endphp
 
 <header
     class="dashboard-client-header sticky-top"
     data-dashboard-header="{{ $brandProfile }}"
-    x-data="{ isCompact: window.scrollY > 24 }"
-    x-on:scroll.window.throttle.100ms="isCompact = window.scrollY > 24"
-    x-bind:class="{ 'is-compact': isCompact }"
+    x-data="{ searchOpen: false }"
+    @keydown.escape.window="searchOpen = false"
 >
     <div class="dashboard-client-header__primary">
         <div class="dashboard-client-header__rail">
@@ -114,7 +100,7 @@
         <div class="navbar navbar-expand dashboard-client-navbar">
             <a class="navbar-brand dashboard-client-brand" href="{{ $dashboardRoute }}">
                 <span class="dashboard-client-brand__logo">
-                    <x-brand-logo variant="logo_header" />
+                    <x-brand-logo :variant="$brandProfile === 'tcc' ? 'logo_header_transparent' : 'logo_header'" />
                 </span>
 
                 <span class="dashboard-client-brand__text d-none d-sm-flex">
@@ -123,54 +109,69 @@
                 </span>
             </a>
 
-            <nav class="dashboard-header-nav" aria-label="Seções do painel">
-                <a class="dashboard-header-nav__link" href="{{ $dashboardRoute }}">
-                    Visão geral
-                </a>
-
-                @can('view-leads')
-                    <a
-                        class="dashboard-header-nav__link {{ request()->routeIs('Dashboard-Admin') || request()->routeIs('admin.leads.*') ? 'active' : '' }}"
-                        href="{{ $leadsRoute }}"
-                        @if (request()->routeIs('Dashboard-Admin') || request()->routeIs('admin.leads.*')) aria-current="page" @endif
+            @can('view-leads')
+                <form
+                    action="{{ $dashboardRoute }}#leads-section"
+                    method="GET"
+                    role="search"
+                    class="dashboard-header-search"
+                    :class="{ 'is-open': searchOpen }"
+                    id="adminHeaderSearch"
+                >
+                    <label class="visually-hidden" for="adminHeaderSearchInput">Buscar leads por nome, e-mail, CPF ou telefone</label>
+                    <i class="bi bi-search" aria-hidden="true"></i>
+                    <input
+                        id="adminHeaderSearchInput"
+                        x-ref="headerSearch"
+                        type="search"
+                        name="lead_name"
+                        maxlength="255"
+                        value="{{ request('lead_name') }}"
+                        placeholder="Buscar nome, e-mail, CPF ou telefone"
                     >
-                        Leads
-                    </a>
-                @endcan
-
-                @can('view-real-estate-companies')
-                    <a
-                        class="dashboard-header-nav__link {{ request()->routeIs('admin.imobiliarias.*') ? 'active' : '' }}"
-                        href="{{ $imobiliariasRoute }}"
-                        @if (request()->routeIs('admin.imobiliarias.*')) aria-current="page" @endif
-                    >
-                        Imobiliárias
-                    </a>
-                @endcan
-
-                @if ($insuranceAnalysisEnabled)
-                    @can('view-analyses')
-                        <a
-                            class="dashboard-header-nav__link {{ request()->routeIs('admin.insurance-analyses.*') ? 'active' : '' }}"
-                            href="{{ $analisesRoute }}"
-                            @if (request()->routeIs('admin.insurance-analyses.*')) aria-current="page" @endif
-                        >
-                            Propostas
-                        </a>
-                    @endcan
-                @endif
-
-                <span class="dashboard-header-nav__link dashboard-header-nav__link--disabled" aria-disabled="true">
-                    Relatórios
-                </span>
-            </nav>
+                    <button type="submit" class="btn" aria-label="Buscar leads" title="Buscar leads">
+                        <i class="bi bi-arrow-right" aria-hidden="true"></i>
+                    </button>
+                </form>
+            @endcan
 
             <div class="dashboard-header-actions">
+                @can('view-leads')
+                    <button
+                        type="button"
+                        class="btn dashboard-header-search-toggle"
+                        aria-label="Abrir busca de leads"
+                        aria-controls="adminHeaderSearch"
+                        :aria-expanded="searchOpen.toString()"
+                        @click="searchOpen = !searchOpen; if (searchOpen) $nextTick(() => $refs.headerSearch.focus())"
+                    >
+                        <i class="bi bi-search" aria-hidden="true"></i>
+                    </button>
+                @endcan
+
+                @can('access-simulation-forms')
+                    <button type="button" class="btn dashboard-header-new-lead" aria-label="Novo lead" title="Novo lead" data-bs-toggle="modal" data-bs-target="#adminSimulationModal" aria-haspopup="dialog" aria-controls="adminSimulationModal">
+                        <i class="bi bi-plus-lg" aria-hidden="true"></i>
+                        <span>Novo lead</span>
+                    </button>
+                @endcan
+
+                <button
+                    type="button"
+                    class="btn dashboard-header-theme-toggle"
+                    data-dashboard-theme-toggle
+                    aria-label="Modo escuro"
+                    aria-pressed="false"
+                    title="Modo escuro"
+                >
+                    <i class="bi bi-moon" data-dashboard-theme-icon aria-hidden="true"></i>
+                </button>
+
                 @if ($brandProfile === 'tcc')
                     @include('layout-inicial.partials.dashboard-header-notifications', [
                         'notificationCount' => $notificationCount,
-                        'leadsRoute' => $leadsRoute,
-                        'notificationDescription' => 'Acompanhe novos clientes recebidos pelas imobiliárias.',
+                        'readNotificationsRoute' => route('admin.lead-notifications.read'),
+                        'notificationDescription' => \App\Support\BrandingText::choose('Acompanhe novos clientes recebidos pelas imobiliárias.', 'Acompanhe novos beneficiários recebidos pelas empresas.'),
                         'notificationItemLabel' => 'novo(s) cliente(s)',
                     ])
                     <span class="dashboard-header-separator" aria-hidden="true"></span>
@@ -186,8 +187,8 @@
                 @if ($brandProfile !== 'tcc')
                     @include('layout-inicial.partials.dashboard-header-notifications', [
                         'notificationCount' => $notificationCount,
-                        'leadsRoute' => $leadsRoute,
-                        'notificationDescription' => 'Acompanhe novos clientes recebidos pelas imobiliárias.',
+                        'readNotificationsRoute' => route('admin.lead-notifications.read'),
+                        'notificationDescription' => \App\Support\BrandingText::choose('Acompanhe novos clientes recebidos pelas imobiliárias.', 'Acompanhe novos beneficiários recebidos pelas empresas.'),
                         'notificationItemLabel' => 'novo(s) cliente(s)',
                     ])
                     <span class="dashboard-header-separator" aria-hidden="true"></span>
@@ -242,18 +243,6 @@
                             @endcan
                         @endif
 
-                        <li>
-                            <a
-                                class="dropdown-item py-2"
-                                href="https://api.whatsapp.com/send?phone=5511999999999&text=Ola,%20gostaria%20de%20tirar%20uma%20duvida"
-                                target="_blank"
-                                rel="noopener noreferrer"
-                            >
-                                <i class="bi bi-question-circle me-2" aria-hidden="true"></i>
-                                Tirar dúvidas
-                            </a>
-                        </li>
-
                         <li><hr class="dropdown-divider"></li>
 
                         <li>
@@ -270,14 +259,6 @@
             </div>
         </div>
     </div>
-
-    <div class="dashboard-client-header__secondary">
-        <div class="dashboard-header-breadcrumb" aria-label="Localização atual">
-            <span>Dashboard</span>
-            <i class="bi bi-slash-lg" aria-hidden="true"></i>
-            <strong>{{ $currentSectionLabel }}</strong>
-        </div>
-    </div>
 </header>
 
 {{-- Menu lateral vertical --}}
@@ -290,7 +271,7 @@
     <div class="offcanvas-header border-bottom">
         <div class="d-flex align-items-center gap-3">
             <span class="dashboard-sidebar-logo">
-                <x-brand-logo variant="logo_header" />
+                <x-brand-logo :variant="$brandProfile === 'tcc' ? 'logo_header_transparent' : 'logo_header'" />
             </span>
 
             <div>
@@ -351,19 +332,6 @@
                 </a>
             @endcan
 
-            {{-- Visualizar análises --}}
-            @if ($insuranceAnalysisEnabled)
-                @can('view-analyses')
-                    <a
-                        href="{{ $analisesRoute }}"
-                        class="dashboard-sidebar-link {{ request()->routeIs('admin.insurance-analyses.*') || request()->routeIs('insurance-analyses.*') ? 'active' : '' }}"
-                    >
-                        <i class="bi bi-clipboard2-data" aria-hidden="true"></i>
-                        <span>Visualizar análises</span>
-                    </a>
-                @endcan
-            @endif
-
             {{-- Equipe: somente CEO --}}
             @can('manage-organization')
                 <a
@@ -383,7 +351,7 @@
                     @if ($imobiliariasRoute === '#') aria-disabled="true" tabindex="-1" @endif
                 >
                     <i class="bi bi-buildings" aria-hidden="true"></i>
-                    <span>Imobiliárias</span>
+                    <span>{{ \App\Support\BrandingText::choose('Imobiliárias', 'Empresas') }}</span>
                 </a>
             @endcan
 
@@ -398,16 +366,6 @@
                 </a>
             @endcan
 
-            {{-- Ajuda --}}
-            <a
-                href="https://api.whatsapp.com/send?phone=5511999999999&text=Ola,%20gostaria%20de%20tirar%20uma%20duvida"
-                target="_blank"
-                rel="noopener noreferrer"
-                class="dashboard-sidebar-link"
-            >
-                <i class="bi bi-question-circle" aria-hidden="true"></i>
-                <span>Tirar dúvidas</span>
-            </a>
         </nav>
 
         {{-- Rodapé --}}

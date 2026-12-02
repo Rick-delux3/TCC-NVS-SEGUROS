@@ -2,15 +2,16 @@
 
 namespace App\Http\Requests;
 
-use App\Services\CompanyTagService;
+use App\Services\LeadLovers\CompanyTagService;
+use App\Services\Lookup\CepService;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Password;
 use Illuminate\Validation\Validator;
-use App\Services\CepService;
 
 class StoreCompanyRequest extends FormRequest
 {
+    protected $redirectRoute = 'empresa.register.form';
 
     private ?array $resolvedCep = null;
 
@@ -28,7 +29,7 @@ class StoreCompanyRequest extends FormRequest
 
         $cep = $this->somenteNumeros($this->input('cep'));
 
-        if(is_string($cep) && preg_match('/^\d{8}$/', $cep) === 1) {
+        if (is_string($cep) && preg_match('/^\d{8}$/', $cep) === 1) {
             $this->resolvedCep = app(CepService::class)->find($cep);
         }
 
@@ -59,10 +60,6 @@ class StoreCompanyRequest extends FormRequest
 
     public function rules(): array
     {
-        $companyTags = app(CompanyTagService::class);
-
-        $hasAvailableTags = $companyTags->hasAvailableTags();
-
         $rules = [
             'website' => ['nullable', 'size:0'],
 
@@ -131,35 +128,15 @@ class StoreCompanyRequest extends FormRequest
             ],
         ];
 
-        if ($hasAvailableTags) {
-            $rules['leadlovers_tag_id'] = [
-                'bail',
-                'required',
-                'integer',
-                Rule::exists('lead_lovers_tags', 'leadlovers_tag_id')
-                    ->where('active', true),
-                Rule::unique('imobiliarias', 'leadlovers_tag_id'),
-
-                function (string $attribute, mixed $value, \Closure $fail) use ($companyTags) {
-                    if (! $companyTags->isAvailable((int) $value)) {
-                        $fail('A imobiliária selecionada não está mais disponível.');
-                    }
-                },
-            ];
-
-            $rules['company_name'] = ['prohibited'];
-        } else {
-            $rules['leadlovers_tag_id'] = ['prohibited'];
-
-            $rules['company_name'] = [
-                'bail',
-                'required',
-                'string',
-                'max:100',
-                Rule::unique('imobiliarias', 'name'),
-                Rule::unique('lead_lovers_tags', 'title'),
-            ];
-        }
+        $rules['leadlovers_tag_id'] = ['prohibited'];
+        $rules['company_name'] = [
+            'bail',
+            'required',
+            'string',
+            'max:100',
+            Rule::unique('imobiliarias', 'name'),
+            Rule::unique('lead_lovers_tags', 'title'),
+        ];
 
         return $rules;
     }
@@ -174,7 +151,7 @@ class StoreCompanyRequest extends FormRequest
 
                 $cepHasValidFormat = (is_string($this->cep) && preg_match('/^\d{8}$/', $this->cep) === 1);
 
-                if(
+                if (
                     $cepHasValidFormat
                     && $this->resolvedCep === null
                 ) {
@@ -193,38 +170,38 @@ class StoreCompanyRequest extends FormRequest
         return [
             'website.size' => 'Requisição inválida.',
 
-            'leadlovers_tag_id.required' => 'Informe o nome da imobiliária.',
-            'leadlovers_tag_id.integer' => 'A imobiliária selecionada é inválida.',
-            'leadlovers_tag_id.exists' => 'A imobiliária selecionada não foi encontrada ou não está disponível.',
-            'leadlovers_tag_id.unique' => 'Esta imobiliária já possui cadastro no sistema.',
-            'leadlovers_tag_id.prohibited' => 'Não é possível utilizar uma tag neste momento. Atualize a página.',
+            'leadlovers_tag_id.required' => \App\Support\BrandingText::choose('Informe o nome da imobiliária.', 'Informe o nome da empresa.'),
+            'leadlovers_tag_id.integer' => \App\Support\BrandingText::choose('A imobiliária selecionada é inválida.', 'A empresa selecionada é inválida.'),
+            'leadlovers_tag_id.exists' => \App\Support\BrandingText::choose('A imobiliária selecionada não foi encontrada ou não está disponível.', 'A empresa selecionada não foi encontrada ou não está disponível.'),
+            'leadlovers_tag_id.unique' => \App\Support\BrandingText::choose('Esta imobiliária já possui cadastro no sistema.', 'Esta empresa já possui cadastro no sistema.'),
+            'leadlovers_tag_id.prohibited' => 'Informe o nome para cadastrar uma nova empresa. A seleção de tags é exclusiva do painel administrativo.',
 
-            'company_name.required' => 'Informe o nome da imobiliária.',
+            'company_name.required' => \App\Support\BrandingText::choose('Informe o nome da imobiliária.', 'Informe o nome da empresa.'),
 
-            'company_name.prohibited' => 'Ainda existem imobiliárias disponíveis no campo de seleção.',
+            'company_name.prohibited' => \App\Support\BrandingText::choose('Ainda existem imobiliárias disponíveis no campo de seleção.', 'Ainda existem empresas disponíveis no campo de seleção.'),
 
-            'company_name.string' => 'O nome da imobiliária é inválido.',
+            'company_name.string' => \App\Support\BrandingText::choose('O nome da imobiliária é inválido.', 'O nome da empresa é inválido.'),
 
-            'company_name.max' => 'O nome da imobiliária deve ter no máximo 100 caracteres.',
+            'company_name.max' => \App\Support\BrandingText::choose('O nome da imobiliária deve ter no máximo 100 caracteres.', 'O nome da empresa deve ter no máximo 100 caracteres.'),
 
-            'company_name.unique' => 'Já existe uma imobiliária ou tag cadastrada com esse nome.',
+            'company_name.unique' => \App\Support\BrandingText::choose('Já existe uma imobiliária ou tag cadastrada com esse nome.', 'Já existe uma empresa ou tag cadastrada com esse nome.'),
 
-            'email.required' => 'Informe o e-mail da imobiliária.',
+            'email.required' => \App\Support\BrandingText::choose('Informe o e-mail da imobiliária.', 'Informe o e-mail da empresa.'),
             'email.email' => 'Informe um e-mail válido.',
-            'email.unique' => 'Já existe uma imobiliária cadastrada com esse e-mail.',
+            'email.unique' => \App\Support\BrandingText::choose('Já existe uma imobiliária cadastrada com esse e-mail.', 'Já existe uma empresa cadastrada com esse e-mail.'),
 
-            'phone.required' => 'Informe o telefone da imobiliária.',
+            'phone.required' => \App\Support\BrandingText::choose('Informe o telefone da imobiliária.', 'Informe o telefone da empresa.'),
             'phone.min' => 'O telefone deve ter pelo menos 10 dígitos.',
             'phone.max' => 'O telefone deve ter no máximo 11 dígitos.',
             'phone.regex' => 'O telefone deve conter apenas números.',
-            'phone.unique' => 'Já existe uma imobiliária cadastrada com esse telefone.',
+            'phone.unique' => \App\Support\BrandingText::choose('Já existe uma imobiliária cadastrada com esse telefone.', 'Já existe uma empresa cadastrada com esse telefone.'),
 
-            'cnpj.required' => 'Informe o CNPJ da imobiliária.',
+            'cnpj.required' => \App\Support\BrandingText::choose('Informe o CNPJ da imobiliária.', 'Informe o CNPJ da empresa.'),
             'cnpj.size' => 'O CNPJ deve ter 14 dígitos.',
             'cnpj.regex' => 'O CNPJ deve conter apenas números.',
-            'cnpj.unique' => 'Já existe uma imobiliária cadastrada com esse CNPJ.',
+            'cnpj.unique' => \App\Support\BrandingText::choose('Já existe uma imobiliária cadastrada com esse CNPJ.', 'Já existe uma empresa cadastrada com esse CNPJ.'),
 
-            'cep.required' => 'Informe o CEP da imobiliária.',
+            'cep.required' => \App\Support\BrandingText::choose('Informe o CEP da imobiliária.', 'Informe o CEP da empresa.'),
             'cep.string' => 'O CEP deve ser um texto válido.',
             'cep.size' => 'O CEP deve conter exatamente 8 dígitos.',
             'cep.regex' => 'Informe um CEP válido, contendo apenas números.',

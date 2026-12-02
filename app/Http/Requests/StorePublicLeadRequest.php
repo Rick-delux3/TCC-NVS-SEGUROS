@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests;
 
+use App\Support\BirthDate;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Validator;
 
@@ -16,6 +17,7 @@ class StorePublicLeadRequest extends FormRequest
     {
         $this->merge([
             'nome' => $this->limparTexto($this->nome),
+            'data_nascimento' => BirthDate::normalize($this->input('data_nascimento')),
             'email' => mb_strtolower(trim((string) $this->email)),
             'cpf' => $this->somenteNumeros($this->cpf),
             'tel' => $this->somenteNumeros($this->tel),
@@ -46,6 +48,8 @@ class StorePublicLeadRequest extends FormRequest
                 'email:rfc',
                 'max:255',
             ],
+
+            'data_nascimento' => BirthDate::rules(),
 
             'cpf' => [
                 'required',
@@ -117,7 +121,6 @@ class StorePublicLeadRequest extends FormRequest
                 'min:3',
                 'max:255',
             ],
-            
 
             // Campo invisível contra bots.
             'website' => [
@@ -131,11 +134,11 @@ class StorePublicLeadRequest extends FormRequest
     {
         return [
             function (Validator $validator) {
-                if ($this->filled('cpf') && !$this->cpfValido($this->cpf)) {
+                if ($this->filled('cpf') && ! $this->cpfValido($this->cpf)) {
                     $validator->errors()->add('cpf', 'O CPF informado é inválido.');
                 }
 
-                if ($this->filled('conjuge_cpf') && !$this->cpfValido($this->conjuge_cpf)) {
+                if ($this->filled('conjuge_cpf') && ! $this->cpfValido($this->conjuge_cpf)) {
                     $validator->errors()->add('conjuge_cpf', 'O CPF do cônjuge é inválido.');
                 }
 
@@ -154,6 +157,7 @@ class StorePublicLeadRequest extends FormRequest
     {
         return [
             'nome.required' => 'Informe o nome do lead.',
+            ...BirthDate::messages(),
             'nome.min' => 'O nome precisa ter pelo menos :min caracteres.',
 
             'email.required' => 'Informe o e-mail.',
@@ -228,21 +232,21 @@ class StorePublicLeadRequest extends FormRequest
             return null;
         }
 
-       $valor = (string) $valor;
+        $valor = (string) $valor;
 
-       $valor = preg_replace('/[^\d,\.]/u', '', $valor);
+        $valor = preg_replace('/[^\d,\.]/u', '', $valor);
 
-       if(str_contains($valor, ',')){
+        if (str_contains($valor, ',')) {
             $valor = str_replace('.', '', $valor);
             $valor = str_replace(',', '.', $valor);
-       }
+        }
 
         return is_numeric($valor) ? $valor : null;
     }
 
     private function cpfValido(?string $cpf): bool
     {
-        if (!$cpf || strlen($cpf) !== 11) {
+        if (! $cpf || strlen($cpf) !== 11) {
             return false;
         }
 
