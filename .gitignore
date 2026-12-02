@@ -21,9 +21,11 @@
 /vendor
 /.claude
 /.agents/skills
+/tests/e2e
 Homestead.json
 Homestead.yaml
 Thumbs.db
+.gitignore
 
 # Skills do Claude instaladas de repositórios externos (anthropics/skills e ui-ux-pro-max-skill)
 /.claude/skills/academy-guide/
