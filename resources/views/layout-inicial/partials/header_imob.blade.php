@@ -32,14 +32,9 @@
         ->map(fn ($part) => mb_strtoupper(mb_substr($part, 0, 1)))
         ->implode('');
 
-    /*
-    |--------------------------------------------------------------------------
-    | Notificações simples
-    |--------------------------------------------------------------------------
-    | Por enquanto usamos a quantidade de leads novos já calculada no dashboard.
-    | Depois isso pode evoluir para uma tabela real de notificações.
-    */
-    $notificationCount = $dashboardStats['newLeads'] ?? 0;
+    $notificationCount = $dashboardUser?->company_id
+        ? app(\App\Services\Dashboard\LeadNotifications::class)->count($dashboardUser)
+        : 0;
 
     $insuranceAnalysisEnabled = (bool) config(
         'features.insurance_analysis.enabled',
@@ -52,15 +47,16 @@
         'NVS Seguros'
     );
     $dashboardRoute = route('company.dashboard');
-    $leadsRoute = $dashboardRoute.'#leads-section';
     $simulationRoute = route('simulation.registered-company.access');
     $panelLabel = \App\Support\BrandingText::choose('Painel da imobiliária', 'Painel da empresa');
     $operationLabel = $brandProfile === 'client'
         ? 'Operação ativa'
         : 'Sistema operacional';
-    $currentSectionLabel = request()->routeIs('insurance-analyses.*')
-        ? 'Análises'
-        : 'Central de leads';
+    $isProfilePage = request()->routeIs('profile.edit');
+    $currentSectionLabel = match (true) {
+        request()->routeIs('insurance-analyses.*') => 'Análises',
+        default => 'Central de leads',
+    };
 @endphp
 
 <header
@@ -101,7 +97,7 @@
             @endunless
 
             <div class="dashboard-header-actions">
-                @if ($companyWorkspace ?? false)
+                @if (($companyWorkspace ?? false) || $isProfilePage)
                     <button type="button" class="btn company-theme-toggle" data-dashboard-theme-toggle
                         aria-label="Modo escuro" aria-pressed="false" title="Modo escuro">
                         <i class="bi bi-moon" data-dashboard-theme-icon aria-hidden="true"></i>
@@ -110,7 +106,7 @@
                 @if ($brandProfile === 'tcc')
                     @include('layout-inicial.partials.dashboard-header-notifications', [
                         'notificationCount' => $notificationCount,
-                        'leadsRoute' => $leadsRoute,
+                        'readNotificationsRoute' => route('dashboard.lead-notifications.read'),
                         'notificationDescription' => 'Acompanhe os novos leads recebidos.',
                         'notificationItemLabel' => 'lead(s) novo(s)',
                     ])
@@ -127,7 +123,7 @@
                 @if ($brandProfile !== 'tcc')
                     @include('layout-inicial.partials.dashboard-header-notifications', [
                         'notificationCount' => $notificationCount,
-                        'leadsRoute' => $leadsRoute,
+                        'readNotificationsRoute' => route('dashboard.lead-notifications.read'),
                         'notificationDescription' => 'Acompanhe os novos leads recebidos.',
                         'notificationItemLabel' => 'lead(s) novo(s)',
                     ])
@@ -161,7 +157,7 @@
                         </li>
 
                         <li>
-                            <a class="dropdown-item py-2" href="{{ route('profile.edit') }}">
+                            <a class="dropdown-item py-2" href="{{ route('profile.edit') }}" @if ($isProfilePage) aria-current="page" @endif>
                                 <i class="bi bi-gear me-2" aria-hidden="true"></i>
                                 Gerenciar conta
                             </a>
@@ -196,6 +192,7 @@
         </div>
     </div>
 
+    @unless (request()->routeIs('company.dashboard', 'profile.edit'))
     <div class="dashboard-client-header__secondary">
         @if ($companyWorkspace ?? false)
         <div class="company-header-secondary-inner">
@@ -210,6 +207,7 @@
         </div>
         @endif
     </div>
+    @endunless
 </header>
 
 {{-- Menu lateral vertical --}}

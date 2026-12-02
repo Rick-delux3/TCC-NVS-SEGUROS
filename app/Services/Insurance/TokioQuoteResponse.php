@@ -4,6 +4,54 @@ namespace App\Services\Insurance;
 
 class TokioQuoteResponse
 {
+    public function __construct(private readonly InsuranceDiagnosticSanitizer $sanitizer) {}
+
+    /**
+     * Identificação usada pelos impressos da Tokio (PDF da cotação e carta de parecer):
+     * sqCdCotac (quote_id) + token da cotação devolvido pelo /cotar.
+     *
+     * @return array{sq_cd_cotac: string, token: string}|null
+     */
+    public static function documentReference(\App\Models\InsuranceQuote $quote): ?array
+    {
+        $sqCdCotac = (string) $quote->quote_id;
+        $token = data_get($quote->providerResponsePayload(), 'response.cotacaoInfo.token');
+        $token = is_scalar($token) ? (string) $token : '';
+
+        return self::validDocumentReference($sqCdCotac, $token) ? ['sq_cd_cotac' => $sqCdCotac, 'token' => $token] : null;
+    }
+
+    public static function validDocumentReference(string $sqCdCotac, string $token): bool
+    {
+        return preg_match('/^\d+$/D', $sqCdCotac) === 1 && preg_match('/^[A-Za-z0-9\-]+$/D', $token) === 1;
+    }
+
+    /** @return list<string> */
+    public function dangerMessages(array $payload, array $context = []): array
+    {
+        $items = data_get($payload, 'messages.danger', data_get($payload, 'response.mensagens.danger', []));
+        if (! is_array($items)) {
+            return [];
+        }
+
+        $messages = [];
+        foreach ($items as $item) {
+            if (is_string($item)) {
+                $message = trim(preg_replace('/\s*\[\s*idLog\s*=\s*(?:\[REDACTED\]|[^\]]*)\]/iu', '', $item) ?? '');
+                if ($message !== '') {
+                    $messages[] = $message;
+                }
+            }
+        }
+        if ($messages === []) {
+            return [];
+        }
+
+        $safe = $this->sanitizer->sanitizeMessages($messages, [$payload['response'] ?? [], $context]);
+
+        return array_values(array_unique(array_filter($safe, static fn (string $message): bool => ! in_array($message, ['', '[HTML OMITTED]', '[REDACTED]'], true))));
+    }
+
     public function apply(\App\Models\InsuranceExecution $execution, array $result): void
     {
         $response = is_array($result['response'] ?? null) ? $result['response'] : [];
@@ -14,10 +62,11 @@ class TokioQuoteResponse
         $manual = ($result['manual_required'] ?? false) === true;
         $status = $manual ? 'manual_required' : ($valid ? ($code === 'CAL' ? 'approved' : 'rejected') : 'failed');
         $messages = [];
-        foreach (['success', 'danger', 'warning', 'info'] as $category) {
+        foreach (['success', 'warning', 'info'] as $category) {
             $items = data_get($response, 'mensagens.'.$category, []);
             $messages[$category] = is_array($items) ? array_values(array_filter($items, 'is_string')) : [];
         }
+        $messages['danger'] = $this->dangerMessages(['response' => $response], $execution->request_payload ?? []);
         $reason = $status === 'rejected' ? (implode(' ', $messages['danger']) ?: 'Cotação recusada pela Tokio.') : null;
         $execution->forceFill([
             'status' => $status, 'result' => ProviderAnalysisStatus::result($status),

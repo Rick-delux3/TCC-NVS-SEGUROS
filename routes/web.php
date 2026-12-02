@@ -16,6 +16,7 @@ use App\Http\Controllers\DashboardLeadController;
 use App\Http\Controllers\ImobiliariaAuthController;
 use App\Http\Controllers\ImobiliariaRegistrationController;
 use App\Http\Controllers\InsuranceAnalysisController;
+use App\Http\Controllers\LeadNotificationController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\PublicHomeController;
 use App\Http\Controllers\SimulationController;
@@ -47,6 +48,9 @@ Route::prefix('/Dashboard')->group(function () {
 
         Route::get('/User', [DashboardController::class, 'index'])
             ->name('company.dashboard');
+
+        Route::post('/notificacoes/leads/ler', LeadNotificationController::class)
+            ->name('dashboard.lead-notifications.read');
 
         Route::put('/leads/{lead}', [DashboardLeadController::class, 'update'])
             ->name('dashboard.leads.update');
@@ -93,6 +97,10 @@ Route::prefix('/Dashboard')->group(function () {
         Route::get('/analises/provider/{analysis}/cotacoes/{quote}/carta-recusa', [InsuranceAnalysisController::class, 'refusalLetter'])
             ->middleware('throttle:20,1')->whereNumber(['analysis', 'quote'])
             ->name('insurance-analyses.refusal-letter');
+
+        Route::get('/analises/provider/{analysis}/cotacoes/{quote}/pdf-cotacao', [InsuranceAnalysisController::class, 'quotePdf'])
+            ->middleware('throttle:20,1')->whereNumber(['analysis', 'quote'])
+            ->name('insurance-analyses.quote-pdf');
     });
 
     Route::prefix('/Admin')->middleware(['auth:admin', 'corretor.active', 'admin.2fa'])->group(function () {
@@ -100,6 +108,10 @@ Route::prefix('/Dashboard')->group(function () {
         Route::get('/', [CorretorDashboardController::class, 'index'])
             ->middleware('can:access-dashboard')
             ->name('Dashboard-Admin');
+
+        Route::post('/notificacoes/leads/ler', LeadNotificationController::class)
+            ->middleware('can:view-leads')
+            ->name('admin.lead-notifications.read');
 
         Route::prefix('simulacoes')->name('admin.simulations.')->middleware(['can:access-simulation-forms'])
             ->group(function () {
@@ -195,6 +207,10 @@ Route::prefix('/Dashboard')->group(function () {
         Route::get('/analises/provider/{analysis}/cotacoes/{quote}/carta-recusa', [InsuranceAnalysisController::class, 'adminRefusalLetter'])
             ->middleware(['can:view-analyses', 'throttle:20,1'])->whereNumber(['analysis', 'quote'])
             ->name('admin.insurance-analyses.refusal-letter');
+
+        Route::get('/analises/provider/{analysis}/cotacoes/{quote}/pdf-cotacao', [InsuranceAnalysisController::class, 'adminQuotePdf'])
+            ->middleware(['can:view-analyses', 'throttle:20,1'])->whereNumber(['analysis', 'quote'])
+            ->name('admin.insurance-analyses.quote-pdf');
 
         Route::prefix('/equipe')
             ->name('admin.config-equipe.')

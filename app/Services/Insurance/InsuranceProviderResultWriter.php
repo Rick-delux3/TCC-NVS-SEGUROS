@@ -68,15 +68,7 @@ class InsuranceProviderResultWriter
                 'status' => 'failed',
                 'result' => null,
                 'response_payload' => $responsePayload,
-                'error_message' => $result['error']
-                    ?? (
-                        is_array($response)
-                            ? json_encode(
-                                $response,
-                                JSON_UNESCAPED_UNICODE
-                            )
-                            : (string) $rawBody
-                    ),
+                'error_message' => $this->failureMessage($result, $response, $rawBody, $httpStatus),
                 'finished_at' => now(),
             ]);
 
@@ -85,7 +77,7 @@ class InsuranceProviderResultWriter
                     ? 'reanalysis_failed'
                     : 'failed',
                 'status' => 'failed',
-                'message' => "Falha HTTP ao chamar {$analysis->provider}. Status: {$httpStatus}",
+                'message' => "Falha HTTP ao chamar {$analysis->provider}. Status: ".$this->failureStatusLabel($httpStatus, $result['error'] ?? null),
                 'payload' => $this->analysisSnapshot($analysis),
                 'response' => $debugPayload,
             ]);
@@ -616,6 +608,37 @@ class InsuranceProviderResultWriter
         $parts = explode('/', trim($location, '/'));
 
         return end($parts) ?: null;
+    }
+
+    private function failureMessage(array $result, mixed $response, mixed $rawBody, mixed $httpStatus): string
+    {
+        if (filled($result['error'] ?? null)) {
+            return (string) $result['error'];
+        }
+
+        if (is_array($response) && $response !== []) {
+            return (string) json_encode($response, JSON_UNESCAPED_UNICODE);
+        }
+
+        $status = filled($httpStatus) ? "HTTP {$httpStatus}" : 'Sem resposta HTTP';
+        $body = trim((string) preg_replace('/\s+/', ' ', strip_tags((string) $rawBody)));
+
+        if ($body !== '') {
+            return $status.': '.\Illuminate\Support\Str::limit($body, 500);
+        }
+
+        return filled($httpStatus) ? $status.' sem corpo de resposta.' : $status.'.';
+    }
+
+    private function failureStatusLabel(mixed $httpStatus, mixed $error): string
+    {
+        if (filled($httpStatus)) {
+            return (string) $httpStatus;
+        }
+
+        return preg_match('/cURL error 28|timed out/i', (string) $error) === 1
+            ? 'timeout'
+            : 'sem resposta HTTP';
     }
 
     private function payloadAsArray(mixed $payload): array

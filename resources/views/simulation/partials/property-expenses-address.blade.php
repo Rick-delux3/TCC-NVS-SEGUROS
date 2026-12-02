@@ -1,7 +1,4 @@
-@php
-    $isTccMonetaryForm = config('branding.active') === 'tcc';
-@endphp
-<h2 class="simulation-section-title">{{ $isTccMonetaryForm ? 'Valor da solicitação' : 'Valores da locação' }}</h2>
+<h2 class="simulation-section-title">Valores da locação</h2>
 <div class="simulation-fields grid grid-cols-1 gap-x-5 gap-y-4 md:grid-cols-2">
     @include('simulation.partials.rental-type')
     @include('simulation.partials.conditional-fields', [
@@ -9,13 +6,7 @@
         'visible' => $isCompanyDocument && old('tipo_locacao') === 'comercial',
         'fields' => 'simulation.partials.company-constitution',
     ])
-    @include('simulation.partials.input', ['field' => array_merge(
-        ['name' => 'valor_aluguel', 'label' => $isTccMonetaryForm ? 'Valor de referência do serviço' : 'Valor do aluguel', 'type' => 'money', 'placeholder' => '1.500,00', 'required' => true],
-        $isTccMonetaryForm ? ['class' => 'md:col-span-2', 'hint' => 'Informe o valor do serviço que será considerado na análise. Esse valor não é o preço final retornado pela fornecedora.'] : []
-    )])
-    @if ($isTccMonetaryForm)
-        <div hidden data-tcc-internal-expenses>
-    @endif
+    @include('simulation.partials.input', ['field' => ['name' => 'valor_aluguel', 'label' => 'Valor do aluguel', 'type' => 'money', 'placeholder' => '1.500,00', 'required' => true]])
     <div class="simulation-field">
         <label for="expenseSelector">Despesas adicionais</label>
         <div class="flex gap-2">
@@ -44,9 +35,6 @@
         @include('simulation.partials.form-icon', ['icon' => 'info'])
         <p>Água e luz são sugeridas com 10% do aluguel para cada uma. Você pode editar ou remover os valores. Campos vazios ou removidos não serão incluídos no total.</p>
     </div>
-    @if ($isTccMonetaryForm)
-        </div>
-    @endif
 </div>
 <h2 class="simulation-section-title simulation-address-title">Endereço do imóvel</h2>
 <div class="simulation-fields grid grid-cols-1 gap-x-5 gap-y-4 md:grid-cols-3">
@@ -220,11 +208,28 @@ document.addEventListener('DOMContentLoaded', function () {
     
 
     if (cepInput) {
+        const cepStatus = document.getElementById('cep-status');
+        const brandedFeedback = document.body.dataset.brand === 'tcc';
+        const cepHint = cepStatus.textContent;
+
+        function showCepError(message) {
+            if (!brandedFeedback) {
+                window.alert(message);
+                return;
+            }
+
+            cepStatus.classList.add('alert', 'alert-danger');
+            cepStatus.textContent = message;
+        }
 
         cepInput.value = formatarCep(cepInput.value);
 
         cepInput.addEventListener('input', function () {
             cepInput.value = formatarCep(cepInput.value);
+            if (brandedFeedback) {
+                cepStatus.classList.remove('alert', 'alert-danger');
+                cepStatus.textContent = cepHint;
+            }
         });
         
         cepInput.addEventListener('blur', async function () {
@@ -264,7 +269,7 @@ document.addEventListener('DOMContentLoaded', function () {
                     if (cidadeInput) cidadeInput.value = '';
                     if (estadoInput) estadoInput.value = '';
 
-                    alert(result.message ?? 'CEP não encontrado.');
+                    showCepError(result.message ?? 'CEP não encontrado.');
                     return;
                 }
 
@@ -283,7 +288,7 @@ document.addEventListener('DOMContentLoaded', function () {
                 if (cidadeInput) cidadeInput.value = '';
                 if (estadoInput) estadoInput.value = '';
 
-                alert('Não foi possível consultar o CEP agora. Preencha o endereço manualmente.');
+                showCepError('Não foi possível consultar o CEP agora. Preencha o endereço manualmente.');
             }
         });
     }

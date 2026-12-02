@@ -3,6 +3,7 @@
 namespace App\Services\Insurance;
 
 use App\Models\InsuranceAnalysisBatch;
+use App\Models\InsuranceQuote;
 use RuntimeException;
 
 class ProviderRefusalLetterService
@@ -39,12 +40,44 @@ class ProviderRefusalLetterService
             'porto' => $budget !== null && in_array($budget, $this->portoRefusedBudgets($batch, $attemptId, $analysisId), true)
                 ? app(PortoService::class)->refusalLetter($budget)
                 : throw new RuntimeException('Orçamento recusado da Porto não identificado nesta rodada.'),
+            'tokio' => $this->tokioRefusalLetter($batch, $attemptId, $analysisId),
             default => throw new RuntimeException('Companhia sem integração de carta de recusa.'),
         };
 
         InsuranceAnalysisAttempt::runBatch($batch, $attemptId, fn (): bool => true);
 
         return $contents;
+    }
+
+    private function tokioRefusalLetter(InsuranceAnalysisBatch $batch, string $attemptId, int $analysisId): string
+    {
+        $quote = $this->tokioRefusedQuote($batch, $attemptId, $analysisId);
+        $reference = $quote ? TokioQuoteResponse::documentReference($quote) : null;
+        if ($reference === null) {
+            throw new RuntimeException('Cotação recusada da Tokio não identificada nesta rodada.');
+        }
+
+        return app(TokioService::class)->refusalLetter($reference['sq_cd_cotac'], $reference['token']);
+    }
+
+    /**
+     * Cotação recusada da Tokio que representa a companhia na rodada: a conjunta,
+     * quando existe, substitui as individuais (mesma regra da carta na página).
+     */
+    private function tokioRefusedQuote(InsuranceAnalysisBatch $batch, string $attemptId, int $analysisId): ?InsuranceQuote
+    {
+        $analysis = $batch->analyses()->whereKey($analysisId)->where('provider', 'tokio')->first();
+        $run = $analysis ? app(InsuranceQuoteCoordinator::class)->findRun($analysis, $attemptId) : null;
+        if (! $run) {
+            return null;
+        }
+
+        $scenarios = $run->scenarios()->with('quotes')->get()->keyBy('kind');
+        if ($scenarios->has('spouse') && ! $scenarios->has('joint')) {
+            return null;
+        }
+
+        return ($scenarios->get('joint') ?? $scenarios->get('primary'))?->quotes->firstWhere('status', 'rejected');
     }
 
     /**

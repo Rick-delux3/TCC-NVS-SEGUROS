@@ -483,6 +483,186 @@ body.auth-layout-body .auth-layout-main.tcc-company-auth-main--standalone {
     @apply min-h-0;
 }
 
+/*
+ * Cadastro de imobiliária: card no tamanho do login, cabeçalho e ações fixos,
+ * apenas a lista de campos rola dentro do card (desktop).
+ */
+.tcc-company-auth.tcc-company-register .client-register-shell {
+    width: min(100%, 980px);
+    max-width: 980px;
+    min-height: 0;
+}
+
+.tcc-company-auth.tcc-company-register .client-register-header {
+    margin-bottom: 20px;
+}
+
+.tcc-company-auth.tcc-company-register .client-register-header p {
+    margin-top: 6px;
+}
+
+.tcc-company-auth.tcc-company-register .client-field {
+    margin-bottom: 16px;
+}
+
+.tcc-company-auth.tcc-company-register .client-label {
+    margin-bottom: 6px;
+}
+
+.tcc-company-auth.tcc-company-register .client-grid {
+    column-gap: 16px;
+}
+
+.tcc-company-auth.tcc-company-register .client-grid--address {
+    column-gap: 12px;
+}
+
+.tcc-company-auth.tcc-company-register .client-input--uf {
+    padding-inline: 8px;
+}
+
+.tcc-company-auth.tcc-company-register .client-input.is-invalid {
+    border-color: #dc2626 !important;
+}
+
+.tcc-company-auth.tcc-company-register .client-input.is-invalid:focus {
+    box-shadow: 0 0 0 1px #dc2626 !important;
+}
+
+.tcc-company-auth.tcc-company-register .client-actions {
+    display: grid;
+    grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+    gap: 12px;
+    margin-top: 0;
+    padding-top: 16px;
+    border-top: 1px solid #e5e7eb;
+}
+
+.tcc-company-auth.tcc-company-register :is(.client-submit, .client-outline-link) {
+    min-height: 48px;
+    margin-top: 0;
+}
+
+@media (min-width: 992px) {
+    .tcc-company-auth.tcc-company-register .client-register-shell {
+        grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+        height: min(640px, calc(100dvh - 80px));
+        min-height: 540px;
+    }
+
+    .tcc-company-auth.tcc-company-register .client-register-aside {
+        min-height: 0;
+    }
+
+    .tcc-company-auth.tcc-company-register .client-register-overlay {
+        padding: 48px;
+    }
+
+    .tcc-company-auth.tcc-company-register .client-register-card {
+        min-height: 0;
+        justify-content: flex-start;
+        overflow: hidden;
+        padding: 40px 40px 32px;
+    }
+
+    .tcc-company-auth.tcc-company-register .client-register-form {
+        display: flex;
+        flex: 1 1 auto;
+        flex-direction: column;
+        min-height: 0;
+    }
+
+    .tcc-company-auth.tcc-company-register .client-register-fields {
+        flex: 1 1 auto;
+        min-height: 0;
+        /* Margem negativa leva a barra de rolagem para o respiro do card,
+           mantendo os campos alinhados ao cabeçalho e às ações. */
+        margin: 0 -20px 0 -4px;
+        padding: 4px 14px 8px 4px;
+        scrollbar-gutter: stable;
+        overflow-y: auto;
+        overscroll-behavior: contain;
+        /* Sombras que indicam conteúdo acima/abaixo durante a rolagem. */
+        background:
+            linear-gradient(#ffffff 30%, rgb(255 255 255 / 0%)) top / 100% 24px no-repeat local,
+            linear-gradient(rgb(255 255 255 / 0%), #ffffff 70%) bottom / 100% 24px no-repeat local,
+            radial-gradient(farthest-side at 50% 0, rgb(3 1 51 / 16%), transparent) top / 100% 10px no-repeat scroll,
+            radial-gradient(farthest-side at 50% 100%, rgb(3 1 51 / 16%), transparent) bottom / 100% 10px no-repeat scroll;
+    }
+
+    .tcc-company-auth.tcc-company-register .client-register-fields::-webkit-scrollbar {
+        width: 6px;
+    }
+
+    .tcc-company-auth.tcc-company-register .client-register-fields::-webkit-scrollbar-thumb {
+        background: #9ca3af;
+    }
+
+    .tcc-company-auth.tcc-company-register .client-register-fields::-webkit-scrollbar-thumb:hover {
+        background: #030133;
+    }
+
+    @supports not selector(::-webkit-scrollbar) {
+        .tcc-company-auth.tcc-company-register .client-register-fields {
+            scrollbar-width: thin;
+            scrollbar-color: #9ca3af transparent;
+        }
+    }
+
+    .tcc-company-auth.tcc-company-register .client-register-points {
+        gap: 10px;
+    }
+
+    .tcc-company-auth.tcc-company-register .client-register-points span {
+        min-height: 44px;
+        padding: 10px 14px;
+    }
+}
+
+@media (min-width: 992px) and (max-height: 720px) {
+    .tcc-company-auth.tcc-company-register .client-register-points {
+        display: none;
+    }
+}
+
+@media (max-width: 991px) {
+    .tcc-company-auth.tcc-company-register .client-register-shell {
+        grid-template-columns: 1fr;
+        max-width: 640px;
+    }
+
+    .tcc-company-auth.tcc-company-register .client-register-aside {
+        min-height: 0;
+    }
+
+    /* Empilhado: o overlay entra no fluxo para o aside crescer com o texto. */
+    .tcc-company-auth.tcc-company-register .client-register-overlay {
+        position: relative;
+        min-height: 240px;
+        justify-content: flex-end;
+        gap: 12px;
+        padding: 32px 28px;
+    }
+
+    .tcc-company-auth.tcc-company-register :is(.client-register-points, .tcc-company-auth-aside-note) {
+        display: none;
+    }
+
+    .tcc-company-auth.tcc-company-register .client-register-card {
+        padding: 32px 28px;
+    }
+}
+
+@media (max-width: 420px) {
+    .tcc-company-auth.tcc-company-register .client-actions {
+        grid-template-columns: 1fr;
+    }
+
+    .tcc-company-auth.tcc-company-register .client-register-card {
+        padding: 28px 20px;
+    }
+}
+
 @media (prefers-reduced-motion: reduce) {
     .tcc-company-auth,
     .tcc-company-auth * {

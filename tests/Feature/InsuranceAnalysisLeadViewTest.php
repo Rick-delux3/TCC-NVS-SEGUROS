@@ -58,6 +58,60 @@ it('renders the same analysis view for the requested lead without requiring a ba
     expect($this->lead->insuranceAnalysesBatches()->exists())->toBeFalse();
 })->with(['company', 'admin']);
 
+it('exposes the Tokio danger reasons for the current quote and company', function (int $http, string $status, array $expected) {
+    $batch = $this->lead->insuranceAnalysesBatches()->create(['status' => 'processing', 'total_providers' => 1]);
+    $analysis = $batch->analyses()->create(['lead_id' => $this->lead->id, 'provider' => 'tokio', 'product' => 'fianca_locaticia', 'status' => 'processing']);
+    $analysis->events()->create(['event_type' => 'analysis_started', 'payload' => ['attempt_id' => 'tokio-danger']]);
+    $run = app(\App\Services\Insurance\InsuranceQuoteCoordinator::class)->prepare($analysis, 'tokio-danger', false);
+    $quote = $run->scenarios()->firstOrFail()->quotes()->firstOrFail();
+    $response = ['mensagens' => [
+        'danger' => ['Valor de Aluguel sem aceitação [idLog = 98765]', 'Verifique contato@example.test.', null, '', ['detail' => 'privado']],
+        'success' => ['Dados salvos.'],
+    ]];
+    if ($http === 200) {
+        $response['cotacaoInfo'] = ['sqCdCotac' => 123, 'cdSitucCotac' => 'REC'];
+    }
+    if ($http === 503) {
+        unset($response['mensagens']['danger']);
+    }
+    app(\App\Services\Insurance\TokioQuoteResponse::class)->apply($quote, [
+        'success' => $http === 200, 'http_status' => $http, 'response' => $response,
+    ]);
+    expect($quote->fresh()->status)->toBe($status)
+        ->and(data_get($quote->fresh()->response_payload, 'messages.danger'))->toBe($expected);
+
+    // Rodadas antigas também podem conter o idLog no motivo gravado.
+    $quote->update(['response_payload' => ['response' => $response], 'rejection_reason' => 'Texto antigo [idLog = 98765]']);
+    $api = $this->actingAs($this->user)->withSession(['2fa_passed' => true])
+        ->getJson(route('insurance-analyses.data', $this->lead), ['X-Analysis-Components' => '1'])->assertOk();
+    $api->assertJsonPath('data.analyses.0.messages.danger', $expected)
+        ->assertJsonPath('data.analyses.0.quote_attempts.0.danger_messages', $expected)
+        ->assertJsonPath('data.analyses.0.quote_attempts.0.message', $expected ? implode(' ', $expected) : 'Não foi possível concluir esta cotação.');
+
+    $page = $this->get(route('insurance-analyses.lead', $this->lead))->assertOk()
+        ->assertSeeText('Análise de Seguro Aluguel')->assertDontSeeText('Fiança locatícia');
+    foreach ([$page->getContent(), $api->json('data.components')] as $html) {
+        $document = new DOMDocument;
+        @$document->loadHTML('<?xml encoding="UTF-8">'.$html);
+        $xpath = new DOMXPath($document);
+        foreach (['//article[@data-provider="tokio"]', '//dialog[@id="details-tokio"]'] as $section) {
+            $reasons = $xpath->query($section.'//ul[@aria-label="Motivos informados pela seguradora"]/li');
+            expect(array_map(fn ($node) => trim($node->textContent), iterator_to_array($reasons)))->toBe($expected);
+            $text = $xpath->evaluate('string('.$section.')');
+            expect($text)->toContain('Seguro Aluguel');
+            expect($text)->toContain(match (true) {
+                $status === 'rejected' => 'Cotação recusada',
+                $expected === [] => 'Não foi possível concluir a cotação.',
+                default => 'Falha na cotação',
+            })->not->toContain('idLog', 'contato@example.test');
+        }
+    }
+})->with([
+    'falha HTTP' => [412, 'failed', ['Valor de Aluguel sem aceitação', 'Verifique [REDACTED].']],
+    'recusa cadastral' => [200, 'rejected', ['Valor de Aluguel sem aceitação', 'Verifique [REDACTED].']],
+    'falha sem motivos' => [503, 'failed', []],
+]);
+
 it('loads only the latest lead batch with the current round for each company', function (string $viewer) {
     $old = $this->lead->insuranceAnalysesBatches()->create(['status' => 'completed', 'total_providers' => 1, 'finished_at' => now()]);
     $this->lead->forceFill(['last_analysis_batch_id' => $old->id])->save();
@@ -282,7 +336,8 @@ it('renders the bootstrap structure using the same contract as the refresh endpo
     $this->getJson($response->viewData('refreshUrl'))->assertOk()->assertExactJson(['data' => $page]);
 })->with(['company', 'admin']);
 
-it('renders four company cards and keeps providers disabled in the environment blocked', function () {
+it('renders four company cards and keeps providers disabled in the environment blocked', function (string $brand) {
+    config(['branding.active' => $brand]);
     config(['services.pottencial.enabled' => true, 'services.too.enabled' => true, 'services.tokio.enabled' => true, 'services.porto.enabled' => false]);
     $response = $this->actingAs($this->user)->withSession(['2fa_passed' => true])
         ->get(route('insurance-analyses.lead', $this->lead))->assertOk();
@@ -291,6 +346,13 @@ it('renders four company cards and keeps providers disabled in the environment b
     $xpath = new DOMXPath($document);
 
     expect($xpath->query('//article[@data-provider]')->length)->toBe(4);
+    $headings = $xpath->query('//article[@data-provider]//h3');
+    $expected = $brand === 'tcc'
+        ? ['Seguradora A', 'Seguradora B', 'Seguradora C', 'Seguradora D']
+        : ['Pottencial', 'Too Seguros', 'Porto Seguro', 'Tokio Marine'];
+    foreach ($expected as $index => $name) {
+        expect(trim($headings->item($index)->lastChild->textContent))->toBe($name);
+    }
     foreach (['porto'] as $provider) {
         $card = $xpath->query('//article[@data-provider="'.$provider.'"]')->item(0);
         expect($card->textContent)->toContain('Bloqueada')->toContain('Aguardando testes e validação');
@@ -301,7 +363,7 @@ it('renders four company cards and keeps providers disabled in the environment b
     expect($tokio->textContent)->not->toContain('Bloqueada')->toContain('Aguardando análise desta companhia.');
     expect($xpath->query('//form')->length)->toBe(0)
         ->and($xpath->query('//button[not(@disabled)]')->length)->toBe(0);
-});
+})->with(['tcc', 'client']);
 
 it('renders Tokio installments and manual guidance for each viewer', function (string $viewer, string $status) {
     $batch = $this->lead->insuranceAnalysesBatches()->create(['status' => 'completed', 'total_providers' => 1, 'finished_at' => now()]);
@@ -322,6 +384,7 @@ it('renders Tokio installments and manual guidance for each viewer', function (s
 })->with([['admin', 'approved'], ['company', 'approved'], ['admin', 'manual_required'], ['company', 'manual_required']]);
 
 it('renders saved coverages and highlights the confirmed best total only after consolidation', function () {
+    config(['branding.active' => 'tcc']);
     $batch = $this->lead->insuranceAnalysesBatches()->create(['status' => 'processing', 'total_providers' => 2]);
     $batch->analyses()->create([
         'lead_id' => $this->lead->id, 'provider' => 'pottencial', 'product' => 'fianca_locaticia',
@@ -357,8 +420,9 @@ it('renders saved coverages and highlights the confirmed best total only after c
     $document = new DOMDocument;
     @$document->loadHTML('<?xml encoding="UTF-8">'.$response->getContent());
     $best = (new DOMXPath($document))->query('//article[div[text()="Melhor preço"]]');
+    expect((new DOMXPath($document))->evaluate('string(//div[@data-progress-metric="approved"]/dd)'))->toBe('2');
     expect($best->length)->toBe(1)
-        ->and($best->item(0)->textContent)->toContain('Too Seguros')->toContain('R$ 900,00');
+        ->and($best->item(0)->textContent)->toContain('Seguradora B')->toContain('R$ 900,00');
 });
 
 it('does not advertise failed rejected or unpriced quotes as offers', function (string $status, ?float $premium) {
@@ -414,6 +478,78 @@ it('prepares progress and comparison only for complete consolidated results', fu
     'technical failure' => [['failed', 'rejected'], 2, true, 'failed', 'no_approved_quotes'],
     'best approved' => [['approved', 'approved'], 2, true, 'approved', null],
 ]);
+
+function approvalNoticeBatch($test, array $statuses, bool $finished = true): void
+{
+    $batch = $test->lead->insuranceAnalysesBatches()->create([
+        'status' => $finished ? 'completed' : 'processing', 'total_providers' => count($statuses),
+        'finished_at' => $finished ? now() : null,
+    ]);
+    foreach ($statuses as $index => $status) {
+        $batch->analyses()->create([
+            'lead_id' => $test->lead->id, 'provider' => ['pottencial', 'too'][$index], 'product' => 'fianca_locaticia',
+            'status' => $status, 'gross_premium' => 1200,
+            'lease_start_date' => '2026-10-01', 'lease_end_date' => '2027-10-01',
+        ]);
+    }
+}
+
+it('tells that the approval PDF was emailed only after an approved consolidated result', function (array $statuses, bool $finished, bool $notice) {
+    $this->company->update(['email' => 'principal@example.test']);
+    $this->company->setores()->create(['key' => 'comercial', 'name' => 'Comercial / Vendas', 'email' => 'vendas@example.test']);
+    $this->lead->update(['tipo_solicitante' => 'imobiliaria_cadastrada']);
+    approvalNoticeBatch($this, $statuses, $finished);
+    $this->actingAs($this->user, 'web')->withSession(['2fa_passed' => true]);
+
+    $this->getJson(route('insurance-analyses.data', $this->lead))->assertOk()
+        ->assertJsonPath('data.result.approval_notice', $notice ? ['recipients' => ['vendas@example.test']] : null);
+
+    $page = $this->get(route('insurance-analyses.lead', $this->lead))->assertOk();
+    if ($notice) {
+        $page->assertSee('data-approval-notice', false)
+            ->assertSeeInOrder(['Orçamento enviado por e-mail', 'Enviamos o PDF com o orçamento aprovado para', 'vendas@example.test', 'acompanhar a contratação do seguro'])
+            ->assertDontSee('principal@example.test');
+    } else {
+        $page->assertDontSee('data-approval-notice', false)->assertDontSee('Orçamento enviado por e-mail');
+    }
+})->with([
+    'approved' => [['approved', 'rejected'], true, true],
+    'approved with a technical failure' => [['approved', 'failed'], true, true],
+    'all refused' => [['rejected', 'rejected'], true, false],
+    'technical failure' => [['failed', 'rejected'], true, false],
+    'still processing' => [['approved', 'pending'], true, false],
+    'awaiting consolidation' => [['approved', 'rejected'], false, false],
+]);
+
+it('shows the approval notice to brokers and in the realtime batch component', function () {
+    $this->company->update(['email' => 'principal@example.test']);
+    $this->lead->update(['tipo_solicitante' => 'imobiliaria_cadastrada']);
+    approvalNoticeBatch($this, ['approved']);
+
+    $this->actingAs($this->corretor, 'admin')->withSession(['2fa_passed' => true])
+        ->get(route('admin.insurance-analyses.lead', $this->lead))->assertOk()
+        ->assertSee('data-approval-notice', false)
+        ->assertSee('principal@example.test');
+
+    $components = $this->actingAs($this->user, 'web')->withSession(['2fa_passed' => true])
+        ->getJson(route('insurance-analyses.data', $this->lead), ['X-Analysis-Components' => '1'])
+        ->assertOk()->json('data.components');
+    $document = new DOMDocument;
+    @$document->loadHTML('<?xml encoding="UTF-8">'.$components);
+    $notice = (new DOMXPath($document))->query('//*[@data-analysis-component="batch"]//*[@data-approval-notice]');
+
+    expect($notice->length)->toBe(1)
+        ->and($notice->item(0)->getAttribute('role'))->toBe('status')
+        ->and($notice->item(0)->textContent)->toContain('principal@example.test');
+});
+
+it('keeps the approval notice without an address when the requester has no valid email', function () {
+    approvalNoticeBatch($this, ['approved']);
+
+    $this->actingAs($this->user, 'web')->withSession(['2fa_passed' => true])
+        ->get(route('insurance-analyses.lead', $this->lead))->assertOk()
+        ->assertSee('Enviamos o PDF com o orçamento aprovado por e-mail.');
+});
 
 it('does not offer unconfirmed prices as the best budget', function () {
     $batch = $this->lead->insuranceAnalysesBatches()->create(['status' => 'completed', 'total_providers' => 1, 'finished_at' => now()]);
@@ -558,6 +694,7 @@ it('hides an unavailable Pottencial plan from the card and the details', functio
 });
 
 it('places the cheapest confirmed offer between the next two prices', function () {
+    config(['branding.active' => 'client']);
     $batch = $this->lead->insuranceAnalysesBatches()->create(['status' => 'completed', 'total_providers' => 3, 'finished_at' => now()]);
     foreach (['pottencial' => 150, 'too' => 120, 'tokio' => 100] as $provider => $amount) {
         $batch->analyses()->create([
@@ -796,7 +933,7 @@ it('shows the Porto Fiança and the cheapest Essencial on the card and every off
         ->and($plans->item(0)->textContent)->toContain('Fiança', 'R$ 617,46', 'Por parcela · 29 parcelas')->not->toContain('Mais barato')
         ->and($plans->item(1)->getAttribute('data-porto-plan'))->toBe('0001')
         ->and($plans->item(1)->textContent)->toContain('Essencial 12', 'R$ 144,83', 'Mais barato');
-    expect($card->textContent)->not->toContain('Essencial 20', 'Fiança locatícia');
+    expect($card->textContent)->not->toContain('Essencial 20', 'Seguro Aluguel');
 
     $details = $xpath->query('//dialog[@id="details-porto"]')->item(0);
     $titles = $xpath->query('.//section//h3', $details);
@@ -837,6 +974,7 @@ it('keeps the Porto Fiança on the card with a notice when it has no confirmed p
 });
 
 it('marks the cheapest Porto plan on the card and names it in the best offers', function (bool $fiancaPriced) {
+    config(['branding.active' => 'client']);
     $xpath = portoViewQuote($this, $fiancaPriced, current: true);
 
     $plans = $xpath->query('//article[@data-provider="porto"]//li[@data-porto-plan]');

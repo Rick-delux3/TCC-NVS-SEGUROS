@@ -293,10 +293,6 @@
 
     $adminSimulationRouteExists = Route::has('admin.simulations.open');
 
-    $adminSimulationOpenRoute = $adminSimulationRouteExists
-        ? route('admin.simulations.open')
-        : '#';
-
     $leadSearch = $leadSearch ?? '';
     $selectedImobiliaria = $selectedImobiliaria ?? '';
     $selectedResultado = $selectedResultado ?? '';
@@ -458,7 +454,7 @@
     };
 @endphp
 
-<div id="dashboardThemeRoot" class="dashboard-shell admin-leads-page" data-dashboard-theme="light">
+<div id="dashboardThemeRoot" class="dashboard-shell admin-leads-page dashboard-overview" data-dashboard-theme="light">
     <div class="container-fluid px-3 px-lg-4 py-4">
         <x-dashboard-realtime-notice />
 
@@ -500,7 +496,7 @@
         {{-- Cabeçalho do conteúdo --}}
         <div class="admin-page-heading d-flex flex-column flex-xl-row justify-content-between align-items-xl-center gap-3 mb-4">
             <div>
-                <span class="badge text-bg-primary-subtle text-primary border border-primary-subtle mb-2">
+                <span class="ops-eyebrow"><i class="bi bi-grid-1x2" aria-hidden="true"></i>
                     {{ $isCeo ? 'Dashboard do CEO' : \App\Support\BrandingText::choose('Dashboard do corretor', 'Dashboard do integrante') }}
                 </span>
 
@@ -526,133 +522,46 @@
             </div>
         </div>
 
-        <div class="admin-overview-grid mb-4">
-            <section class="dashboard-hero-card admin-leads-overview" aria-labelledby="lead-overview-title">
+        <div class="ops-overview">
+            <section class="ops-intro" aria-labelledby="lead-overview-title">
                 <div>
-                    <span class="badge bg-white bg-opacity-10 mb-3">Visão geral</span>
-                    <h2 id="lead-overview-title" class="fw-bold mb-2">{{ \App\Support\BrandingText::choose('Base geral de clientes', 'Base geral de beneficiários') }}<br>{{ \App\Support\BrandingText::choose('da corretora.', 'da concessionária.') }}</h2>
-                    <p class="mb-0">{{ \App\Support\BrandingText::choose('Acompanhe os diferentes status comerciais dos leads e o histórico de simulações com as imobiliárias parceiras.', 'Acompanhe os status comerciais dos leads e o relacionamento com as empresas parceiras.') }}</p>
+                    <span class="ops-eyebrow"><i class="bi bi-people" aria-hidden="true"></i>Visão da operação</span>
+                    <h2 id="lead-overview-title">{{ \App\Support\BrandingText::choose('Carteira de clientes da corretora', 'Carteira de beneficiários') }}</h2>
+                    <p>{{ \App\Support\BrandingText::choose('Acompanhe cada solicitação, do primeiro contato ao resultado das seguradoras.', 'Acompanhe os cadastros e o andamento comercial das empresas parceiras.') }}</p>
                 </div>
-                <div class="admin-overview-footer">
-                    <div class="d-flex flex-wrap gap-2">
-                        <span class="badge bg-white bg-opacity-10 border border-white border-opacity-10 py-2 px-3">{{ $totalLeads }} clientes/leads</span>
-                        <span class="badge bg-white bg-opacity-10 border border-white border-opacity-10 py-2 px-3">{{ $totalImobiliarias }} {{ \App\Support\BrandingText::choose('imobiliárias', 'empresas') }}</span>
-                        <span class="badge bg-white bg-opacity-10 border border-white border-opacity-10 py-2 px-3">{{ $recentLeads }} recentes</span>
-                    </div>
-                    <div class="admin-latest-lead">
-                        <span>Última entrada</span>
-                        <strong>{{ $latestLeadAt ? $latestLeadAt->copy()->setTimezone('America/Sao_Paulo')->format('d/m/Y H:i') : 'Sem clientes cadastrados' }}</strong>
-                    </div>
+                <div class="ops-intro__footer">
+                    <dl class="ops-last-entry">
+                        <dt>Última entrada na base</dt>
+                        <dd>{{ $latestLeadAt ? $latestLeadAt->copy()->setTimezone('America/Sao_Paulo')->format('d/m/Y H:i') : 'Sem clientes cadastrados' }}</dd>
+                    </dl>
+                    <a href="#leads-section" class="ops-text-link">Ver lista de leads <i class="bi bi-arrow-down" aria-hidden="true"></i></a>
                 </div>
             </section>
             @if ($canAccessSimulationForms)
-                <section class="card dashboard-stat-card admin-new-lead" aria-labelledby="new-lead-title">
-                    <div class="card-body d-flex flex-column gap-3">
+                <section class="ops-action-panel" aria-labelledby="new-lead-title">
+                    <div class="ops-panel-heading">
                         <div>
-                            <span class="admin-eyebrow">Acesso rápido</span>
-                            <h2 id="new-lead-title" class="h5 fw-bold mt-1 mb-2">Novo lead</h2>
-                            <p class="text-muted mb-0">{{ \App\Support\BrandingText::choose('Escolha o vínculo e abra o formulário adequado para cadastrar um novo lead ou simular seguro fiança locatícia.', 'Escolha o vínculo e abra o formulário adequado para cadastrar um novo beneficiário.') }}</p>
+                            <h2 id="new-lead-title">Cadastrar uma solicitação</h2>
+                            <p>{{ \App\Support\BrandingText::choose('Selecione a origem do lead para iniciar uma nova simulação.', 'Selecione a origem para cadastrar um novo beneficiário.') }}</p>
                         </div>
-                        <div class="admin-new-lead-action mt-auto">
-                            <p class="small text-muted mb-3">
-                                <i class="bi bi-shield-check text-success me-1" aria-hidden="true"></i>
-                                {{ \App\Support\BrandingText::choose('O corretor não precisa digitar nem visualizar a chave de acesso da imobiliária.', 'O integrante não precisa digitar nem visualizar a chave de acesso da empresa.') }}
-                            </p>
-                            <button type="button" class="btn btn-primary w-100" data-bs-toggle="modal" data-bs-target="#adminSimulationModal" @disabled(! $adminSimulationRouteExists)>
-                                <i class="bi bi-clipboard-plus me-1" aria-hidden="true"></i>
-                                {{ $adminSimulationRouteExists ? 'Abrir formulário' : 'Formulário indisponível' }}
-                            </button>
-                            @unless ($adminSimulationRouteExists)
-                                <div class="form-text">Recurso temporariamente indisponível.</div>
-                            @endunless
-                        </div>
+                        <span class="ops-panel-icon" aria-hidden="true"><i class="bi bi-clipboard-plus"></i></span>
+                    </div>
+                    <p class="ops-action-note"><i class="bi bi-shield-check" aria-hidden="true"></i>{{ \App\Support\BrandingText::choose('O vínculo com a imobiliária é definido no formulário.', 'O vínculo com a empresa é definido no formulário.') }}</p>
+                    <div class="ops-action-panel__footer">
+                        <button type="button" class="btn btn-primary w-100" data-bs-toggle="modal" data-bs-target="#adminSimulationModal" @disabled(! $adminSimulationRouteExists)>
+                            <i class="bi bi-plus-lg me-2" aria-hidden="true"></i>{{ $adminSimulationRouteExists ? 'Abrir formulário' : 'Formulário indisponível' }}
+                        </button>
                     </div>
                 </section>
             @endif
         </div>
 
-        {{-- Métricas focadas somente em clientes --}}
-        <div class="row g-3 mb-4">
-            <div class="col-6 col-xl-3">
-                <div class="card border-0 shadow-sm rounded-4 dashboard-stat-card dashboard-stat-card--clients h-100">
-                    <div class="card-body">
-                        <div class="mb-3">
-                            <span class="badge text-bg-primary-subtle text-primary">
-                                Clientes
-                            </span>
-                        </div>
-
-                        <div class="h2 fw-bold mb-0">
-                            {{ $totalLeads }}
-                        </div>
-
-                        <div class="text-muted small">
-                            leads na base geral
-                        </div>
-                    </div>
-                </div>
-            </div>
-
-            <div class="col-6 col-xl-3">
-                <div class="card border-0 shadow-sm rounded-4 dashboard-stat-card dashboard-stat-card--approved h-100">
-                    <div class="card-body">
-                        <div class="mb-3">
-                            <span class="badge text-bg-success-subtle text-success">
-                                Aprovados
-                            </span>
-                        </div>
-
-                        <div class="h2 fw-bold mb-0">
-                            {{ $totalAprovados }}
-                        </div>
-
-                        <div class="text-muted small">
-                            clientes aprovados
-                        </div>
-                    </div>
-                </div>
-            </div>
-
-            <div class="col-6 col-xl-3">
-                <div class="card border-0 shadow-sm rounded-4 dashboard-stat-card dashboard-stat-card--rejected h-100">
-                    <div class="card-body">
-                        <div class="mb-3">
-                            <span class="badge text-bg-danger-subtle text-danger">
-                                Recusados
-                            </span>
-                        </div>
-
-                        <div class="h2 fw-bold mb-0">
-                            {{ $totalRecusados }}
-                        </div>
-
-                        <div class="text-muted small">
-                            recusados ou reprovados
-                        </div>
-                    </div>
-                </div>
-            </div>
-
-            <div class="col-6 col-xl-3">
-                <div class="card border-0 shadow-sm rounded-4 dashboard-stat-card dashboard-stat-card--companies h-100">
-                    <div class="card-body">
-                        <div class="mb-3">
-                            <span class="badge text-bg-info-subtle text-info">
-                                {{ \App\Support\BrandingText::choose('Imobiliárias', 'Empresas') }}
-                            </span>
-                        </div>
-
-                        <div class="h2 fw-bold mb-0">
-                            {{ $totalImobiliarias }}
-                        </div>
-
-                        <div class="text-muted small">
-                            parceiras cadastradas
-                        </div>
-                    </div>
-                </div>
-            </div>
-        </div>
+        <section class="ops-metrics" aria-label="Indicadores da carteira">
+            <x-dashboard-metric label="Clientes" :value="$totalLeads" detail="leads na base geral" icon="bi-people" />
+            <x-dashboard-metric label="Aprovados" :value="$totalAprovados" detail="clientes aprovados" icon="bi-check2-circle" tone="positive" />
+            <x-dashboard-metric label="Recusados" :value="$totalRecusados" detail="recusados ou reprovados" icon="bi-x-circle" tone="negative" />
+            <x-dashboard-metric :label="\App\Support\BrandingText::choose('Imobiliárias', 'Empresas')" :value="$totalImobiliarias" detail="parceiras cadastradas" icon="bi-buildings" />
+        </section>
 
         {{-- Filtros --}}
         <div class="admin-lead-directory">
@@ -1259,6 +1168,8 @@
                                     @endif
                                 </div>
 
+                                @include('partials.lead-analysis-processing')
+
                                 @include('partials.manual-lead-result-tag-processing', [
                                     'lead' => $lead,
                                     'processingState' => $manualLeadTagProcessingStates[(int) $lead->id] ?? null,
@@ -1421,346 +1332,6 @@
     </div>
 @endcan
 
-@if ($canAccessSimulationForms)
-    {{-- Seleção global do formulário de novo lead --}}
-    <div
-        class="modal fade"
-        id="adminSimulationModal"
-        tabindex="-1"
-        aria-labelledby="adminSimulationModalLabel"
-        aria-hidden="true"
-    >
-        <div class="modal-dialog modal-dialog-centered">
-            <div class="modal-content rounded-5 border-0 shadow-lg">
-                <form
-                    method="GET"
-                    action="{{ $adminSimulationOpenRoute }}"
-                    target="adminSimulationForm"
-                    id="adminSimulationSelectionForm"
-                >
-                    <input
-                        type="hidden"
-                        name="admin_simulation_channel"
-                        id="adminSimulationChannel"
-                    >
-
-                    <div class="modal-header border-0 pb-0">
-                        <div>
-                            <h2 class="modal-title h5 fw-bold" id="adminSimulationModalLabel">
-                                Escolha o formulário
-                            </h2>
-                            <p class="text-muted small mb-0 mt-2">
-                                {{ \App\Support\BrandingText::choose('Defina se a solicitação será vinculada a uma imobiliária. O formulário será aberto em uma nova aba.', 'Defina se o beneficiário será vinculado a uma empresa. O formulário será aberto em uma nova aba.') }}
-                            </p>
-                        </div>
-
-                        <button
-                            type="button"
-                            class="btn-close"
-                            data-bs-dismiss="modal"
-                            aria-label="Fechar"
-                        ></button>
-                    </div>
-
-                    <div class="modal-body p-4">
-                        @if ($errors->adminSimulation->any())
-                            <div class="alert alert-danger rounded-4">
-                                <ul class="mb-0">
-                                    @foreach ($errors->adminSimulation->all() as $message)
-                                        <li>{{ $message }}</li>
-                                    @endforeach
-                                </ul>
-                            </div>
-                        @endif
-
-                        <div class="mb-3">
-                            <label for="adminSimulationLinkType" class="form-label fw-semibold">
-                                Vínculo
-                            </label>
-                            <select
-                                name="vinculo"
-                                id="adminSimulationLinkType"
-                                class="form-select"
-                                required
-                            >
-                                <option value="">Selecione</option>
-                                <option
-                                    value="imobiliaria_cadastrada"
-                                    @selected(old('vinculo') === 'imobiliaria_cadastrada')
-                                    @disabled($simulationCompanies->isEmpty())
-                                >
-                                    {{ \App\Support\BrandingText::choose('Vincular a uma imobiliária cadastrada', 'Vincular a uma empresa cadastrada') }}
-                                </option>
-                                <option
-                                    value="sem_vinculo"
-                                    @selected(old('vinculo') === 'sem_vinculo')
-                                >
-                                    {{ \App\Support\BrandingText::choose('Não vincular a uma imobiliária', 'Não vincular a uma empresa') }}
-                                </option>
-                            </select>
-                        </div>
-
-                        <div id="adminSimulationCompanyGroup" class="mb-3 d-none">
-                            <label for="adminSimulationCompany" class="form-label fw-semibold">
-                                {{ \App\Support\BrandingText::choose('Imobiliária', 'Empresa') }}
-                            </label>
-                            <select
-                                name="company_id"
-                                id="adminSimulationCompany"
-                                class="form-select"
-                                disabled
-                            >
-                                <option value="">Selecione</option>
-                                @foreach ($simulationCompanies as $company)
-                                    @php
-                                        $companyCity = data_get($company, 'city')
-                                            ?? data_get($company, 'cidade');
-                                        $companyState = data_get($company, 'state')
-                                            ?? data_get($company, 'uf');
-                                        $companyLocation = collect([$companyCity, $companyState])
-                                            ->filter(fn ($value) => filled($value))
-                                            ->implode('/');
-                                    @endphp
-                                    <option
-                                        value="{{ data_get($company, 'id') }}"
-                                        @selected((string) old('company_id') === (string) data_get($company, 'id'))
-                                    >
-                                        {{ data_get($company, 'name', data_get($company, 'nome', \App\Support\BrandingText::choose('Imobiliária', 'Empresa'))) }}{{ $companyLocation ? ' — '.$companyLocation : '' }}
-                                    </option>
-                                @endforeach
-                            </select>
-                            <div class="form-text">
-                                {{ \App\Support\BrandingText::choose('O tipo será registrado automaticamente como imobiliária cadastrada.', 'O tipo será registrado automaticamente como empresa cadastrada.') }}
-                            </div>
-                        </div>
-
-                        <div id="adminSimulationTypeGroup" class="mb-3 d-none">
-                            <label for="adminSimulationType" class="form-label fw-semibold">
-                                Tipo do solicitante
-                            </label>
-                            <select
-                                name="tipo_solicitante"
-                                id="adminSimulationType"
-                                class="form-select"
-                                disabled
-                            >
-                                <option value="">Selecione</option>
-                                <option
-                                    value="imobiliaria_nao_cadastrada"
-                                    @selected(old('tipo_solicitante') === 'imobiliaria_nao_cadastrada')
-                                >
-                                    {{ \App\Support\BrandingText::choose('Imobiliária não cadastrada', 'Empresa não cadastrada') }}
-                                </option>
-                                <option value="locatario" @selected(old('tipo_solicitante') === 'locatario')>
-                                    {{ \App\Support\BrandingText::choose('Locatário', 'Beneficiário') }}
-                                </option>
-                                <option value="locador" @selected(old('tipo_solicitante') === 'locador')>
-                                    {{ \App\Support\BrandingText::choose('Proprietário / locador', 'Consumidor') }}
-                                </option>
-                            </select>
-                        </div>
-                    </div>
-
-                    <div class="modal-footer border-0 pt-0">
-                        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">
-                            Cancelar
-                        </button>
-                        <button type="submit" class="btn btn-primary" @disabled(! $adminSimulationRouteExists)>
-                            Abrir formulário
-                        </button>
-                    </div>
-                </form>
-            </div>
-        </div>
-    </div>
-
-    <script>
-        (function () {
-            const activeChannelStorageKey = 'adminSimulationActiveChannel';
-            const completionStorageKey = 'adminSimulationCompletion';
-            const dashboardUrl = @json($dashboardRoute.'#leads-section');
-            const expectedOrigin = window.location.origin;
-            const simulationWindowName = 'adminSimulationForm';
-            let simulationWindow = null;
-
-            const readSessionStorage = function (key) {
-                try {
-                    return window.sessionStorage.getItem(key);
-                } catch (error) {
-                    return null;
-                }
-            };
-
-            const writeSessionStorage = function (key, value) {
-                try {
-                    window.sessionStorage.setItem(key, value);
-                    return true;
-                } catch (error) {
-                    return false;
-                }
-            };
-
-            const removeSessionStorage = function (key) {
-                try {
-                    window.sessionStorage.removeItem(key);
-                } catch (error) {
-                    // O fluxo continua com a validação de origem e referência da guia.
-                }
-            };
-
-            const createChannelId = function () {
-                if (window.crypto?.randomUUID) {
-                    return window.crypto.randomUUID();
-                }
-
-                return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(
-                    /[xy]/g,
-                    function (character) {
-                        const random = Math.floor(Math.random() * 16);
-                        const value = character === 'x'
-                            ? random
-                            : (random & 0x3) | 0x8;
-
-                        return value.toString(16);
-                    }
-                );
-            };
-
-            const reloadDashboard = function () {
-                const targetUrl = new URL(dashboardUrl, window.location.href);
-                const currentUrl = new URL(window.location.href);
-
-                if (
-                    currentUrl.origin === targetUrl.origin
-                    && currentUrl.pathname === targetUrl.pathname
-                    && currentUrl.search === targetUrl.search
-                ) {
-                    window.history.replaceState(null, '', targetUrl.href);
-                    window.location.reload();
-                    return;
-                }
-
-                window.location.assign(targetUrl.href);
-            };
-
-            window.addEventListener('message', function (event) {
-                if (event.origin !== expectedOrigin) {
-                    return;
-                }
-
-                const data = event.data;
-
-                if (
-                    !data
-                    || typeof data !== 'object'
-                    || data.type !== 'admin-simulation:completed'
-                    || typeof data.channel !== 'string'
-                    || data.channel !== readSessionStorage(activeChannelStorageKey)
-                    || typeof data.message !== 'string'
-                    || data.message.length === 0
-                    || !Number.isInteger(data.leadId)
-                ) {
-                    return;
-                }
-
-                if (simulationWindow && event.source !== simulationWindow) {
-                    return;
-                }
-
-                if (!writeSessionStorage(
-                    completionStorageKey,
-                    JSON.stringify(data)
-                )) {
-                    return;
-                }
-
-                removeSessionStorage(activeChannelStorageKey);
-                reloadDashboard();
-            });
-
-            document.addEventListener('DOMContentLoaded', function () {
-                const successAlert = document.getElementById('adminSimulationSuccessAlert');
-                const storedCompletion = readSessionStorage(completionStorageKey);
-
-                if (successAlert && storedCompletion) {
-                    try {
-                        const completion = JSON.parse(storedCompletion);
-
-                        if (
-                            completion?.type === 'admin-simulation:completed'
-                            && typeof completion.message === 'string'
-                            && completion.message.length > 0
-                        ) {
-                            successAlert.textContent = completion.message;
-                            successAlert.classList.remove('d-none');
-                        }
-                    } catch (error) {
-                        // Descarta confirmações inválidas sem interromper o dashboard.
-                    }
-
-                    removeSessionStorage(completionStorageKey);
-                }
-
-                const selectionForm = document.getElementById('adminSimulationSelectionForm');
-                const channelInput = document.getElementById('adminSimulationChannel');
-                const linkType = document.getElementById('adminSimulationLinkType');
-                const companyGroup = document.getElementById('adminSimulationCompanyGroup');
-                const company = document.getElementById('adminSimulationCompany');
-                const typeGroup = document.getElementById('adminSimulationTypeGroup');
-                const type = document.getElementById('adminSimulationType');
-
-                if (!linkType || !companyGroup || !company || !typeGroup || !type) {
-                    return;
-                }
-
-                const updateSimulationFields = function () {
-                    const usesRegisteredCompany = linkType.value === 'imobiliaria_cadastrada';
-                    const hasNoCompanyLink = linkType.value === 'sem_vinculo';
-
-                    companyGroup.classList.toggle('d-none', !usesRegisteredCompany);
-                    company.disabled = !usesRegisteredCompany;
-                    company.required = usesRegisteredCompany;
-
-                    typeGroup.classList.toggle('d-none', !hasNoCompanyLink);
-                    type.disabled = !hasNoCompanyLink;
-                    type.required = hasNoCompanyLink;
-                };
-
-                updateSimulationFields();
-                linkType.addEventListener('change', updateSimulationFields);
-
-                selectionForm?.addEventListener('submit', function () {
-                    const channel = createChannelId();
-
-                    if (channelInput) {
-                        channelInput.value = channel;
-                    }
-
-                    writeSessionStorage(activeChannelStorageKey, channel);
-
-                    simulationWindow = window.open('', simulationWindowName);
-
-                    if (!simulationWindow) {
-                        selectionForm.removeAttribute('target');
-                        return;
-                    }
-
-                    selectionForm.target = simulationWindowName;
-                    simulationWindow.focus();
-                });
-
-                @if ($errors->adminSimulation->any())
-                    const modalElement = document.getElementById('adminSimulationModal');
-
-                    if (modalElement && window.bootstrap?.Modal) {
-                        window.bootstrap.Modal.getOrCreateInstance(modalElement).show();
-                    }
-                @endif
-            });
-        })();
-    </script>
-@endif
-
 {{-- Modais dos leads --}}
 @can('view-leads')
     @foreach ($leads as $lead)
@@ -1788,7 +1359,7 @@
             $leadResultIsEligible = $manualResultRouteExists
                 && $leadLoversIntegrationEnabled
                 && (($leadWasConfirmedByLeadLovers && $leadHasRemoteId)
-                    || $lead->awaitingLeadLoversOutageRecovery());
+                    || $lead->canRetryLeadLoversAfterEdit());
 
             $leadResultUnavailableMessage = match (true) {
                 $leadResultIsEligible => null,
@@ -1826,51 +1397,41 @@
         @endphp
 
         <div
-            class="modal fade lead-details-modal"
+            class="modal fade lead-details-modal dashboard-modal dashboard-modal--lead"
             id="adminLeadModal{{ $lead->id }}"
             tabindex="-1"
             aria-labelledby="adminLeadModalLabel{{ $lead->id }}"
+            aria-describedby="adminLeadModalDescription{{ $lead->id }}"
             aria-hidden="true"
         >
             <div class="modal-dialog modal-xl modal-dialog-scrollable modal-dialog-centered">
-                <div class="modal-content rounded-5 border-0 shadow-lg">
+                <div class="modal-content">
 
-                    <div class="modal-header border-0 pb-0">
-                        <div>
-                            <div class="d-flex flex-wrap gap-2 mb-2">
-                                <span class="badge {{ $resultTone['badge'] }}">
-                                    <i class="bi {{ $resultTone['icon'] }} me-1" aria-hidden="true"></i>
-                                    {{ $resultTone['label'] }}
-                                </span>
+                    <x-dashboard-modal-heading :title="$leadName" :title-id="'adminLeadModalLabel'.$lead->id"
+                        :description-id="'adminLeadModalDescription'.$lead->id" eyebrow="Dados do lead">
+                        <x-slot:description>Vínculo/origem: {{ $imobiliariaName }}</x-slot:description>
+                        <span class="badge {{ $resultTone['badge'] }}">
+                            <i class="bi {{ $resultTone['icon'] }} me-1" aria-hidden="true"></i>
+                            {{ $resultTone['label'] }}
+                        </span>
 
-                                <span class="badge text-bg-info">
-                                    {{ $tipoSolicitanteLabel }}
-                                </span>
+                        <span class="badge text-bg-info">
+                            {{ $tipoSolicitanteLabel }}
+                        </span>
 
-                                @include('partials.leadlovers-sync-status', [
-                                    'lead' => $lead,
-                                    'failure' => $leadLoversFailure,
-                                ])
-                            </div>
+                        @include('partials.leadlovers-sync-status', [
+                            'lead' => $lead,
+                            'failure' => $leadLoversFailure,
+                            'showLeadLoversFailureMessage' => false,
+                        ])
+                    </x-dashboard-modal-heading>
 
-                            <h5 class="modal-title fw-bold" id="adminLeadModalLabel{{ $lead->id }}">
-                                {{ $leadName }}
-                            </h5>
-
-                            <p class="text-muted small mb-0">
-                                Vínculo/origem: {{ $imobiliariaName }}
-                            </p>
-                        </div>
-
-                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button>
-                    </div>
-
-                    <div class="modal-body p-4">
-
-                        <ul class="nav nav-pills mb-4" role="tablist">
+                    <div class="dashboard-modal-tabs">
+                        <ul class="nav nav-pills mb-4" role="tablist" aria-label="Seções do lead">
                             <li class="nav-item" role="presentation">
                                 <button
                                     id="admin-lead-data-tab-{{ $lead->id }}"
+                                    data-dashboard-editor-tab
                                     class="nav-link active"
                                     data-bs-toggle="pill"
                                     data-bs-target="#admin-lead-data-pane-{{ $lead->id }}"
@@ -1918,7 +1479,9 @@
                             @endcan
 
                         </ul>
+                    </div>
 
+                    <div class="modal-body">
                         <div class="tab-content">
 
 
@@ -1982,11 +1545,11 @@
                                     role="tabpanel"
                                     aria-labelledby="admin-lead-tags-tab-{{ $lead->id }}"
                                 >
-                                    <div class="card border rounded-4">
+                                    <div class="card dashboard-modal-section">
                                         <div class="card-body">
-                                            <h6 class="fw-bold mb-1">
+                                            <h3 class="mb-1">
                                                 Tags do cliente
-                                            </h6>
+                                            </h3>
 
                                             <p class="text-muted small">
                                                 Tags usadas para identificar resultado, origem e segmentação.
@@ -2015,13 +1578,13 @@
                                     role="tabpanel"
                                     aria-labelledby="admin-lead-result-tab-{{ $lead->id }}"
                                 >
-                                    <div class="card border rounded-4">
+                                    <div class="card dashboard-modal-section">
                                         <div class="card-body">
                                             <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-start gap-3 mb-3">
                                                 <div>
-                                                    <h6 class="fw-bold mb-1">
+                                                    <h3 class="mb-1">
                                                         Status comercial
-                                                    </h6>
+                                                    </h3>
                                                     <p class="text-muted small mb-0">
                                                         A alteração será enviada para a fila e somente será refletida no sistema depois da confirmação da LeadLovers.
                                                     </p>
@@ -2162,7 +1725,10 @@
                         </div>
                     </div>
 
-                    <div class="modal-footer border-0 pt-0">
+                    <div class="modal-footer dashboard-modal-footer">
+                        @if ($leadCanBeGenerallyEdited)
+                            <p class="dashboard-modal-footer__hint"><i class="bi bi-pencil-square" aria-hidden="true"></i>Revise os dados antes de salvar.</p>
+                        @endif
                         @if ($leadCanBeGenerallyEdited)
                             <button
                                 type="submit"

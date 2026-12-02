@@ -37,15 +37,21 @@ it('renders the reference landing page only for the tcc index', function (string
 
     if ($profile === 'tcc') {
         $response->assertSee('nvs-index', false)
+            ->assertSee('<meta name="theme-color" content="'.config('branding.profiles.tcc.colors.primary').'">', false)
+            ->assertSee('<meta name="color-scheme" content="dark">', false)
+            ->assertSee('nvs-maquete-residencial.webp')
+            ->assertSee('nvs-maquete-comercial.webp')
             ->assertSee('id="solucoes"', false)
             ->assertSee('id="recursos"', false)
             ->assertSee('id="suporte"', false)
-            ->assertSee('https://wa.me/5511999999999', false)
+            ->assertDontSee('wa.me/', false)
             ->assertDontSee('images.unsplash.com', false)
             ->assertDontSee('cdn.tailwindcss.com', false);
     } else {
         $response->assertSee('id="hero"', false)
+            ->assertDontSee('<meta name="color-scheme" content="dark">', false)
             ->assertDontSee('nvs-index', false)
+            ->assertDontSee('nvs-maquete-')
             ->assertDontSee('id="suporte"', false);
     }
 })->with(['tcc', 'client']);
@@ -53,23 +59,25 @@ it('renders the reference landing page only for the tcc index', function (string
 it('connects the tcc landing actions and serves local images with valid section anchors', function () {
     config([
         'features.public_index_enabled' => true,
+        'features.insurance_analysis.enabled' => true,
         'branding.active' => 'tcc',
     ]);
 
     $html = $this->get(route('index'))->assertOk()->getContent();
+    expect(strip_tags($html))->toContain('NVS Seguros é uma marca fictícia')
+        ->not->toContain('Seguradoras integradas', 'Pottencial', 'Too Seguros', 'Porto Seguro', 'Tokio Marine');
     $document = new DOMDocument;
     @$document->loadHTML('<?xml encoding="UTF-8">'.$html);
     $xpath = new DOMXPath($document);
 
     foreach ([
-        'Começar agora' => 'empresa.register.form',
-        'Cadastrar beneficiário' => 'simulation.start',
-        'Ir para o painel' => 'empresa.login',
+        'Cadastrar minha imobiliária' => 'empresa.register.form',
+        'Iniciar simulação' => 'simulation.start',
+        'Acessar meu painel' => 'empresa.login',
         'Entrar' => 'empresa.login',
-        'Entrar como administrador' => 'tcc.admin.access',
-        'Área do Cliente' => 'empresa.login',
+        'Administração' => 'tcc.admin.access',
     ] as $label => $routeName) {
-        $link = $xpath->query('//a[normalize-space(.)="'.$label.'"]')->item(0);
+        $link = $xpath->query('//a[normalize-space(.)="'.$label.'" or .//h3[normalize-space(.)="'.$label.'"]]')->item(0);
 
         expect($link)->not->toBeNull()
             ->and($link->getAttribute('href'))->toBe(route($routeName));
@@ -89,18 +97,29 @@ it('connects the tcc landing actions and serves local images with valid section 
             ->and(is_file(public_path(ltrim($path, '/'))))->toBeTrue();
     }
 
+    expect($xpath->query('//section[@id="recursos"]//a[contains(concat(" ", normalize-space(@class), " "), " nvs-button ")]')->length)->toBe(3);
+
+    foreach (['residencial', 'comercial'] as $type) {
+        $field = $xpath->query('//fieldset//input[@id="modelo-'.$type.'"]')->item(0);
+
+        expect($field)->not->toBeNull()
+            ->and($xpath->query('//fieldset//label[@for="modelo-'.$type.'"]')->length)->toBe(1)
+            ->and($xpath->query('//fieldset//img[@id="'.$field->getAttribute('aria-controls').'" and @class="nvs-model-'.$type.'"]')->length)->toBe(1);
+    }
+
     $navigation = $xpath->query('//header/nav | //header//nav')->item(0);
 
     expect($xpath->query('//header//button')->length)->toBe(0)
         ->and($xpath->query('//header//nav')->length)->toBe(1)
         ->and($navigation->getAttribute('class'))->not->toContain('hidden')
-        ->and($navigation->getAttribute('class'))->toContain('lg:gap-8', 'xl:gap-16', '2xl:gap-20')
-        ->and($navigation->parentNode->getAttribute('class'))->toContain('w-full', 'max-w-none', 'lg:px-[4vw]')
+        ->and($xpath->query('//h1')->length)->toBe(1)
+        ->and($xpath->query('//fieldset//input[@type="radio"]')->length)->toBe(2)
+        ->and($xpath->query('//input[@id="modelo-residencial" and @checked]')->length)->toBe(1)
         ->and($xpath->query('.//a[starts-with(@href, "#")]', $navigation)->length)->toBe(4)
         ->and($xpath->query('//*[@id="nvs-mobile-menu"]')->length)->toBe(0);
 });
 
-it('opens index access links safely in a new tab only for tcc', function (string $profile) {
+it('opens index access and simulation links safely in a new tab only for tcc', function (string $profile) {
     config([
         'features.public_index_enabled' => true,
         'branding.active' => $profile,
@@ -110,18 +129,21 @@ it('opens index access links safely in a new tab only for tcc', function (string
     $document = new DOMDocument;
     @$document->loadHTML('<?xml encoding="UTF-8">'.$html);
     $xpath = new DOMXPath($document);
-    $accessLinks = $xpath->query('//a[@href="'.route('empresa.login').'" or @href="'.route('empresa.register.form').'" or @href="'.route('tcc.admin.access').'"]');
+    $simulationUrl = route('simulation.start');
+    $accessLinks = $xpath->query('//a[@href="'.route('empresa.login').'" or @href="'.route('empresa.register.form').'" or @href="'.route('tcc.admin.access').'" or @href="'.$simulationUrl.'"]');
 
     expect($accessLinks->length)->toBeGreaterThan(0);
     expect($xpath->query('//header//a[@href="'.route('tcc.admin.access').'"]')->length)
-        ->toBe($profile === 'tcc' ? 1 : 0);
+        ->toBe($profile === 'tcc' ? 1 : 0)
+        ->and($xpath->query('//a[@href="'.$simulationUrl.'"]')->length)
+        ->toBe($profile === 'tcc' ? 2 : 1);
 
     foreach ($accessLinks as $link) {
         if ($profile === 'tcc') {
-            $label = trim($link->textContent);
+            $label = trim(($xpath->query('.//h3', $link)->item(0) ?? $link)->textContent);
 
             expect($link->getAttribute('target'))->toBe('_blank')
-                ->and($link->hasAttribute('data-auth-access'))->toBeTrue()
+                ->and($link->hasAttribute('data-auth-access'))->toBe($link->getAttribute('href') !== $simulationUrl)
                 ->and(explode(' ', $link->getAttribute('rel')))->toContain('noopener', 'noreferrer')
                 ->and($link->getAttribute('aria-label'))->toBe($label.' (abre em nova guia)');
         } else {
@@ -129,7 +151,7 @@ it('opens index access links safely in a new tab only for tcc', function (string
         }
     }
 
-    foreach ($xpath->query('//a[starts-with(@href, "#") or @href="'.route('simulation.start').'"]') as $link) {
+    foreach ($xpath->query('//a[starts-with(@href, "#")]') as $link) {
         expect($link->getAttribute('target'))->not->toBe('_blank');
     }
 })->with(['tcc', 'client']);
@@ -166,7 +188,7 @@ it('centralizes the complete visual identity for both brand profiles', function 
             'logo' => 'imgs/Logo_NVS.png',
             'logo_header' => 'imgs/Logo_NVS.png',
             'logo_email' => 'imgs/Logo_NVS.png',
-            'favicon' => 'imgs/Logo_NVS.png',
+            'favicon' => 'imgs/nvs-favicon-64.png',
             'favicon_type' => 'image/png',
         ])
         ->and(config('branding.profiles.tcc.colors'))
@@ -237,31 +259,20 @@ it('isolates the client logo palette and preserves the original tcc tokens', fun
         ->toMatch('/\[data-brand="client"\] \.btn-primary\s*\{.*?--bs-btn-bg: #00288f;.*?background-image: none !important;/s');
 });
 
-it('keeps the public header visual and opens one accessible unavailable-access modal', function () {
+it('opens the profile selector directly when the client landing is disabled', function () {
     config([
         'features.public_index_enabled' => false,
         'branding.active' => 'client',
     ]);
 
     $response = $this->get(route('index'));
-    $html = $response->getContent();
-
     $response
         ->assertOk()
-        ->assertSeeText('Acesso indisponível')
-        ->assertSeeText('O acesso ao portal das imobiliárias está indisponível nesta versão.')
-        ->assertSeeText('Os formulários de simulação continuam disponíveis normalmente.');
-
-    expect($html)
-        ->toMatch('/<div class="auth-topbar__brand">.*data-brand-logo="client"/s')
-        ->not->toMatch('/<a[^>]*class="auth-topbar__brand"/s')
-        ->toContain('Seguro fiança locatícia')
-        ->toContain('Precisa de ajuda?')
-        ->toContain('auth-topbar__access')
-        ->toContain('border-bottom: 1px solid var(--brand-border')
-        ->toContain('background: #ffffff !important;')
-        ->and(substr_count($html, 'id="companyAccessUnavailableModal"'))->toBe(1)
-        ->and(substr_count($html, 'data-bs-target="#companyAccessUnavailableModal"'))->toBe(1);
+        ->assertViewIs('simulation.start')
+        ->assertDontSee('class="auth-topbar', false)
+        ->assertDontSee('id="companyAccessUnavailableModal"', false)
+        ->assertSee('data-brand-logo="client"', false)
+        ->assertSee(route('simulation.profile'));
 });
 
 it('renders the public simulation gateway with the reference composition', function (string $profile) {
@@ -275,24 +286,23 @@ it('renders the public simulation gateway with the reference composition', funct
         ->assertViewIs('simulation.start')
         ->assertSeeText('Escolha seu perfil')
         ->assertSeeText('Dados da solicitação')
-        ->assertSeeText($profile === 'tcc' ? 'É Online, é Simples, é Rápido' : 'É Online, é Simples, é Seguro')
+        ->assertSeeText($profile === 'tcc' ? 'Simule seu seguro para aluguel' : 'É Online, é Simples, é Seguro')
         ->assertSeeText('Qual opção descreve você?')
-        ->assertSeeText('Leva menos de 1 minuto')
-        ->assertSeeText('Ambiente seguro')
+        ->assertDontSee('class="auth-topbar', false)
         ->assertSeeText('Você poderá revisar os dados antes de enviar.');
 
     expect($html)
         ->toContain('data-simulation-start')
         ->toContain('simulation-progress')
         ->toContain('simulation-journey__aside')
-        ->toContain('simulation-journey__city')
+        ->toContain($profile === 'tcc' ? 'nvs-maquete-residencial-680.webp' : 'simulation-journey__city')
         ->toContain('simulation-option__indicator')
         ->toContain('aria-live="polite"')
         ->toContain('name="_token"')
         ->and(substr_count($html, 'name="tipo_solicitante"'))->toBe(3);
 })->with(['tcc', 'client']);
 
-it('shares public simulation forms between brands with the correct header identity', function (string $routeName, array $session) {
+it('shares public simulation forms between brands with the correct brand identity', function (string $routeName, array $session) {
     if ($routeName === 'simulation.registered-company.form') {
         $company = Imobiliaria::factory()->create(['lead_access_code' => 'BRAND1']);
         $this->post(route('simulation.registered-company.verify'), ['lead_access_code' => $company->lead_access_code])
@@ -312,12 +322,19 @@ it('shares public simulation forms between brands with the correct header identi
         $document = new DOMDocument;
         @$document->loadHTML('<?xml encoding="UTF-8">'.$response->getContent());
         $xpath = new DOMXPath($document);
-        $logo = $xpath->query('//header//img[@data-brand-logo]')->item(0);
+        expect($xpath->query('//body/header')->length)->toBe(0);
+        $logo = $xpath->query('//main//img[@data-brand-logo]')->item(0);
 
         expect($logo)->not->toBeNull()
             ->and($logo->getAttribute('data-brand-logo'))->toBe($profile)
             ->and($logo->getAttribute('src'))->toBe(asset(config("branding.profiles.{$profile}.logo_header")))
             ->and($logo->getAttribute('alt'))->toBe(config("branding.profiles.{$profile}.name"));
+
+        if ($routeName === 'simulation.registered-company.form') {
+            $profileLink = $xpath->query('//aside//a[normalize-space(.)="Voltar à escolha de perfil"]')->item(0);
+            expect($profileLink?->getAttribute('href'))->toBe(route('simulation.start'))
+                ->and($xpath->query('//main//a[@href="'.route('simulation.start').'"]')->length)->toBe(1);
+        }
 
         $formContracts[$profile] = [];
 
@@ -394,7 +411,7 @@ it('resolves configured logo variants without leaking assets between brands', fu
         ->not->toContain('<svg')
         ->and($tccFavicon)
         ->toContain('type="image/png"')
-        ->toContain('imgs/Logo_NVS.png');
+        ->toContain('imgs/nvs-favicon-64.png');
 
     config(['branding.active' => 'client']);
 
@@ -444,6 +461,33 @@ it('uses active brand tokens in the shared loader without legacy palette leakage
         ->and($css)
         ->toMatch('/\[data-brand="tcc"\]\s*\{.*?--brand-primary-rgb:\s*3,\s*1,\s*51;/s');
 });
+
+it('renders accessible task feedback in the active brand on access and simulation screens', function (string $profile, string $layout, string $successId, string $errorId): void {
+    config(['branding.active' => $profile]);
+    session()->flash('success', 'Operação concluída.');
+    $errors = new ViewErrorBag;
+    $errors->put('default', new \Illuminate\Support\MessageBag(['email' => ['Revise <email>.']]));
+
+    $html = view($layout, ['errors' => $errors])->render();
+    $document = new DOMDocument;
+    $document->loadHTML('<?xml encoding="UTF-8">'.$html, LIBXML_NOERROR | LIBXML_NOWARNING);
+    $xpath = new DOMXPath($document);
+
+    foreach ([$successId => 'success', $errorId => 'error'] as $id => $tone) {
+        $modal = '//*[@id="'.$id.'" and @data-task-message-auto]';
+        $panel = $profile === 'tcc' ? '//*[@data-tone="'.$tone.'"]' : '//*[@class="modal-content"]';
+        expect($xpath->query($modal.$panel)->length)->toBe(1)
+            ->and($xpath->query($modal.'//button[@data-bs-dismiss="modal"]')->length)->toBeGreaterThan(0)
+            ->and($xpath->query($modal)->item(0)->getAttribute('aria-labelledby'))->toBe($id.'-title');
+    }
+
+    expect($html)->toContain('Revise &lt;email&gt;.', 'Operação concluída.', 'id="page-loader-modal"')
+        ->and($xpath->query('//*[@data-task-message-auto]//*[@class="task-dialog"]')->length)->toBe($profile === 'tcc' ? 2 : 0)
+        ->and($xpath->query('//*[@id="companyAccessUnavailableModal" and @data-task-message-auto]')->length)->toBe(0);
+})->with(['tcc', 'client'])->with([
+    ['layout-inicial.app', 'ModalSucess', 'modalErros'],
+    ['layout-inicial.simulation', 'modalSuccess', 'modalErrors'],
+]);
 
 it('uses the company access layout for admin verification only on tcc', function (string $profile) {
     config(['branding.active' => $profile]);
@@ -604,26 +648,27 @@ it('renders the dashboard header composition for each brand profile', function (
     foreach ([$adminHeader, $companyHeader] as $html) {
         expect($html)
             ->toContain('data-dashboard-header="'.$profile.'"')
-            ->toContain('x-data="{ isCompact: window.scrollY > 24 }"')
-            ->toContain('x-on:scroll.window.throttle.100ms="isCompact = window.scrollY > 24"')
-            ->toContain('x-bind:class="{ \'is-compact\': isCompact }"')
             ->toContain('dashboard-client-header__rail')
             ->toContain('dashboard-client-header__primary')
-            ->toContain('dashboard-client-header__secondary')
-            ->toContain('dashboard-header-nav')
             ->toContain('dashboard-header-status')
             ->toContain($operationLabel)
-            ->toContain('dashboard-notification-count')
-            ->toContain('aria-label="Localização atual"')
-            ->toContain($expectedLogo);
+            ->toContain('dashboard-notification-count');
     }
 
     expect($adminHeader)
         ->toContain('Painel do CEO')
         ->toContain('Carlos Alves')
-        ->toContain('Central de leads')
+        ->toContain($profile === 'tcc' ? 'imgs/Logo_NVS-transparent.png' : $expectedLogo)
+        ->not->toContain('dashboard-client-header__secondary')
         ->and($companyHeader)
-        ->toContain('Painel da imobiliária')
+        ->toContain($profile === 'tcc' ? 'Painel da empresa' : 'Painel da imobiliária')
+        ->toContain('x-data="{ isCompact: window.scrollY > 24 }"')
+        ->toContain('x-on:scroll.window.throttle.100ms="isCompact = window.scrollY > 24"')
+        ->toContain('x-bind:class="{ \'is-compact\': isCompact }"')
+        ->toContain('dashboard-client-header__secondary')
+        ->toContain('dashboard-header-nav')
+        ->toContain('aria-label="Localização atual"')
+        ->toContain($expectedLogo)
         ->toContain('Simulação');
 })->with([
     'NVS' => ['tcc', 'Sistema operacional', 'imgs/Logo_NVS.png'],

@@ -60,8 +60,9 @@ class CorretorDashboardController extends Controller
             : 0;
 
         $leads = $canViewLeads
-            ? $leadsQuery->latest('created_at')->latest('id')
+            ? $this->dashboardLeadQuery->approvedFirst($leadsQuery)
                 ->with([
+                    'latestInsuranceAnalysisBatch',
                     'endereco',
                     'despesas',
                     'conjuge',
@@ -192,15 +193,7 @@ class CorretorDashboardController extends Controller
             : collect();
 
         $simulationCompanies = $canAcessSimulationForms
-            ? Imobiliaria::query()->where('lead_form_active', true)
-                ->orderBy('name')
-                ->get([
-                    'id',
-                    'name',
-                    'city',
-                    'state',
-                    'lead_form_active',
-                ]) : collect();
+            ? Imobiliaria::simulationOptions() : collect();
 
         return view('corretor.dashboard-admin', compact(
             'corretor',

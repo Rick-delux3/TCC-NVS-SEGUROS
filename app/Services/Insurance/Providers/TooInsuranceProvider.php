@@ -627,6 +627,8 @@ class TooInsuranceProvider implements CreatesInsuranceQuotes, InsuranceProviderI
         array $responses = [],
         array $extra = []
     ): array {
+        $message = $this->authenticationFailureMessage($responses) ?? $message;
+
         Log::warning('Falha no fluxo da Too', [
             'step' => $step,
         ]);
@@ -648,6 +650,21 @@ class TooInsuranceProvider implements CreatesInsuranceQuotes, InsuranceProviderI
             'headers' => [],
             'error' => $message,
         ];
+    }
+
+    private function authenticationFailureMessage(array $responses): ?string
+    {
+        $failure = collect($responses)->first(fn ($response) => is_array($response)
+            && ($response['operation'] ?? null) === 'authentication');
+        if ($failure === null) {
+            return null;
+        }
+        $status = $failure['http_status'] ?? null;
+
+        return match (true) {
+            $status === null || (int) $status >= 500 => 'Não foi possível autenticar na Too: servidor da companhia indisponível'.($status ? " (HTTP {$status})." : '.'),
+            default => "Não foi possível autenticar na Too (HTTP {$status}). Verifique as credenciais da integração.",
+        };
     }
 
     private function lastResponseIsRetryable(array $responses): bool

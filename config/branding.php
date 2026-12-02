@@ -20,7 +20,7 @@ return [
             'logo_header_transparent' => 'imgs/Logo_NVS-transparent.png',
             'logo_header_light' => 'imgs/Logo_NVS-transparent-outline.png',
             'logo_email' => 'imgs/Logo_NVS.png',
-            'favicon' => 'imgs/Logo_NVS.png',
+            'favicon' => 'imgs/nvs-favicon-64.png',
             'favicon_type' => 'image/png',
             'colors' => [
                 'primary' => '#030133',

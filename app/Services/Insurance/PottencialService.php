@@ -140,6 +140,22 @@ class PottencialService
         );
     }
 
+    /**
+     * GET {rental_endpoint}/{quote_id}/draft — PDF da cotação (application/pdf binário),
+     * do plano da cotação informada. Homologação (26/11/2026): de 21 s a 45 s.
+     */
+    public function getRentalGuaranteeQuotePdf(string $quoteId): string
+    {
+        $this->ensureEnabled();
+
+        return app(\App\Services\Insurance\ProviderDocumentDownload::class)->fetch(
+            $this->baseUrl.$this->rentalEndpoint().'/'.rawurlencode($quoteId).'/draft',
+            $this->authHeaders(),
+            config('services.pottencial.document_download_hosts', []),
+            (int) config('analysis_documents.pottencial_quote_pdf_timeout', 60),
+        );
+    }
+
     private function postJson(string $endpoint, array $payload): array
     {
         $this->ensureEnabled();
@@ -178,8 +194,7 @@ class PottencialService
             if ($this->authenticationFailure !== null) {
                 return $this->authenticationFailure;
             }
-            Log::error('Falha inesperada ao chamar API da Pottencial', [
-            ]);
+            Log::error('Falha inesperada ao chamar API da Pottencial', $this->exceptionContext($e, $endpoint, [$payload]));
 
             return [
                 'success' => false,
@@ -230,8 +245,7 @@ class PottencialService
             if ($this->authenticationFailure !== null) {
                 return $this->authenticationFailure;
             }
-            Log::error('Falha inesperada ao consultar API da Pottencial', [
-            ]);
+            Log::error('Falha inesperada ao consultar API da Pottencial', $this->exceptionContext($e, $endpoint));
 
             return [
                 'success' => false,
@@ -245,6 +259,18 @@ class PottencialService
                 'error' => $e->getMessage(),
             ];
         }
+    }
+
+    private function exceptionContext(\Throwable $e, string $endpoint, array $sources = []): array
+    {
+        $message = app(InsuranceDiagnosticSanitizer::class)->sanitizeMessages([$e->getMessage()], $sources)[0];
+
+        return [
+            'endpoint' => $endpoint,
+            'exception' => $e::class,
+            'timeout' => preg_match('/cURL error 28|timed out/i', $e->getMessage()) === 1,
+            'message' => \Illuminate\Support\Str::limit($message, 300),
+        ];
     }
 
     private function ensureEnabled(): void

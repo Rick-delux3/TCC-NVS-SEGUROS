@@ -22,7 +22,7 @@ use RuntimeException;
 class RefusalLetterDownloadService
 {
     /** Companhias com carta liberada na página. As demais entram aqui conforme forem validadas. */
-    public const PROVIDERS = ['too', 'pottencial', 'porto'];
+    public const PROVIDERS = ['too', 'pottencial', 'porto', 'tokio'];
 
     private const DOCUMENT_KEY_PREFIX = 'page-refusal-';
 
@@ -40,7 +40,7 @@ class RefusalLetterDownloadService
 
         $scenarios = ($analysis->currentProviderRun?->scenarios ?? collect())->keyBy('kind');
         $scenario = $scenarios->get('joint') ?? $scenarios->get('primary');
-        if (in_array($analysis->provider, ['pottencial', 'porto'], true) && $scenarios->has('spouse') && ! $scenarios->has('joint')) {
+        if (in_array($analysis->provider, ['pottencial', 'porto', 'tokio'], true) && $scenarios->has('spouse') && ! $scenarios->has('joint')) {
             return null;
         }
         if ($analysis->provider === 'pottencial') {
@@ -126,6 +126,7 @@ class RefusalLetterDownloadService
             'too' => app(TooService::class)->getCreditOpinionPdf($this->tooCpf($analysis, $quote), $proposal),
             'pottencial' => app(PottencialService::class)->getRentalGuaranteeRefusalLetter($proposal),
             'porto' => app(PortoService::class)->refusalLetter($proposal),
+            'tokio' => $this->tokioRefusalLetter($quote),
             default => throw new RefusalLetterUnavailable('Companhia sem carta de recusa disponível na página.'),
         };
     }
@@ -136,8 +137,19 @@ class RefusalLetterDownloadService
             'too' => $quote->tooNumeroProposta(),
             'pottencial' => $quote->quote_id,
             'porto' => PortoQuoteResponse::budgetNumber($quote->quote_id),
+            // Sem o token da cotação a Tokio não entrega a carta: trata como sem proposta.
+            'tokio' => TokioQuoteResponse::documentReference($quote)['sq_cd_cotac'] ?? null,
             default => null,
         };
+    }
+
+    /** Tokio: carta de parecer identificada por sqCdCotac + token da cotação recusada. */
+    private function tokioRefusalLetter(InsuranceQuote $quote): string
+    {
+        $reference = TokioQuoteResponse::documentReference($quote)
+            ?? throw new RuntimeException('Cotação recusada da Tokio sem identificação para a carta.');
+
+        return app(TokioService::class)->refusalLetter($reference['sq_cd_cotac'], $reference['token']);
     }
 
     /** A Too identifica a carta pelo CPF do pretendente principal enviado na ficha. */

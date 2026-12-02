@@ -38,8 +38,9 @@ class AnalysisResultPreparationService
                 return $existing->payload['prepared'];
             }
 
-            $batch->load('lead.company.setores', 'lead.imobiliariaInformada', 'lead.locador');
-            $recipients = $this->recipients->resolve($batch->lead);
+            $batch->load('lead.company.setores', 'lead.imobiliariaInformada', 'lead.locador', 'lead.despesas');
+            $result = InsuranceBatchResult::status($batch);
+            $recipients = $this->recipients->resolve($batch->lead, $result);
             if ($recipients['to'] === []) {
                 throw new RuntimeException('Nenhum destinatário válido encontrado para envio do resultado.');
             }
@@ -48,7 +49,6 @@ class AnalysisResultPreparationService
             $comparison = $this->comparison->compare($quotes);
             $comparisonIssue = $comparison['comparison_issue'];
             $best = $comparison['best_quote'];
-            $result = InsuranceBatchResult::status($batch);
             $context = InsuranceAnalysisAttempt::batchContext($batch->id);
             $prepared = [
                 'version' => 1,
@@ -57,6 +57,11 @@ class AnalysisResultPreparationService
                 'is_reanalysis' => $context['is_reanalysis'],
                 'prepared_at' => now()->toIso8601String(),
                 'lead' => $batch->lead->only(['id', 'nome', 'email', 'company_id', 'tipo_solicitante', 'tipo_locacao']),
+                // Cabeçalho do PDF de aprovação (aluguel, IPTU, condomínio e total), ver pendência no CLAUDE.md.
+                'expenses' => $batch->lead->despesas?->only([
+                    'valor_aluguel', 'valor_agua', 'valor_luz', 'valor_gas', 'valor_condominio', 'valor_iptu',
+                    'outras_despesas', 'valor_total_encargos',
+                ]),
                 'recipients' => $recipients,
                 'result' => $result,
                 'document_type' => match ($result) {

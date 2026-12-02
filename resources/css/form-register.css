@@ -944,6 +944,16 @@ p{
     gap: 14px;
 }
 
+.client-grid--address{
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) 84px;
+    gap: 12px;
+}
+
+.client-input--uf{
+    text-align: center;
+    text-transform: uppercase;
+}
+
 .client-field{
     margin-bottom: 14px;
 }
@@ -1035,6 +1045,10 @@ p{
     color: #64748b;
     font-size: 12px;
     line-height: 1.4;
+}
+
+.client-field-hint--block{
+    margin: -6px 0 6px;
 }
 
 .client-honeypot{
@@ -1537,6 +1551,15 @@ p{
     .client-grid{
         grid-template-columns: 1fr;
         gap: 0;
+    }
+
+    .client-grid--address{
+        grid-template-columns: minmax(0, 1fr) 84px;
+        column-gap: 12px;
+    }
+
+    .client-grid--address .client-field--cep{
+        grid-column: 1 / -1;
     }
 
     .client-register-header h1,
