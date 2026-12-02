@@ -1,0 +1,105 @@
+@import "./management-workspace.css";
+
+body[data-brand] .management-workspace.team-create-page > .container-fluid { max-width: 1144px; }
+body[data-brand] .management-workspace .team-create-backdrop { display: block; min-height: 0; padding: 0; overflow: visible; background: none; }
+.management-workspace .team-create-backdrop::before,
+.management-workspace .team-create-backdrop::after,
+.management-workspace .team-create-modal::before { content: none; }
+body[data-brand] .management-workspace .team-create-modal { width: 100%; max-width: none; overflow: visible; color: var(--mg-ink); background: var(--mg-surface); border: 1px solid var(--mg-border) !important; border-radius: 12px !important; box-shadow: none !important; }
+.management-workspace .team-create-modal > .card-body { padding: 32px !important; }
+.management-workspace .team-invite-notice { margin-bottom: 28px !important; padding: 16px; color: var(--mg-accent); background: var(--mg-accent-soft); border: 0; border-radius: 8px !important; font-size: 0.8125rem; line-height: 1.6; }
+.management-workspace .team-invite-notice .bi { font-size: 1.25rem !important; }
+.management-workspace .team-create-form .input-group { border-radius: 8px; transition: none; filter: none; }
+.management-workspace .team-create-form .input-group:focus-within { transform: none; filter: none; }
+.management-workspace .team-primary-fields { row-gap: 24px; }
+body[data-brand] .management-workspace .team-status-panel { margin-top: 28px !important; padding: 20px !important; background: var(--mg-soft); border: 1px solid var(--mg-border); border-radius: 8px; }
+body[data-brand] .management-workspace .team-permissions-panel { margin-top: 28px !important; padding: 28px 0 0 !important; border: 0; border-top: 1px solid var(--mg-border); background: transparent; box-shadow: none; }
+.management-workspace .team-permission-icon { @apply inline-flex shrink-0 items-center justify-center; width: 32px; height: 32px; border-radius: 8px; color: var(--mg-accent); background: var(--mg-accent-soft); font-size: 0.9375rem; }
+.management-workspace .team-permissions-panel > .d-flex h2 { font-size: 1rem; letter-spacing: -0.02em; }
+.management-workspace .team-permission-count { display: inline-flex; padding: 4px 8px; border-radius: 6px; color: var(--mg-accent); background: var(--mg-accent-soft); font-size: 0.6875rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+.management-workspace .team-permission-select-all { @apply grid items-center gap-3; grid-template-columns: 20px 32px minmax(0, 1fr) auto; padding: 16px; margin-bottom: 20px; color: var(--mg-ink); border: 1px solid var(--mg-border); border-radius: 8px; background: var(--mg-soft); cursor: pointer; transition: border-color 160ms ease, background-color 160ms ease; }
+.management-workspace .team-permission-select-all:hover { border-color: var(--mg-accent); }
+.management-workspace .team-permission-select-all:focus-within { outline: 2px solid var(--mg-accent); outline-offset: 3px; }
+.management-workspace .team-permission-select-all.is-selected { background: var(--mg-accent-soft); border-color: var(--mg-accent); }
+.management-workspace .team-permission-select-all-control { display: flex; }
+.management-workspace .team-permission-select-all .form-check-input { width: 18px; height: 18px; margin: 0; }
+.management-workspace .team-permission-select-all-icon { @apply inline-flex items-center justify-center; width: 32px; height: 32px; color: var(--mg-accent); font-size: 1.25rem; }
+.management-workspace .team-permission-select-all-copy { @apply flex min-w-0 flex-col gap-1; }
+.management-workspace .team-permission-select-all-title { font-size: 0.875rem; font-weight: 600; }
+.management-workspace .team-permission-select-all-description { color: var(--mg-muted); font-size: 0.75rem; line-height: 1.5; }
+.management-workspace .team-permission-select-all-status { color: var(--mg-muted); font-size: 0.6875rem; font-weight: 500; }
+.management-workspace .team-permission-group { min-width: 0; padding: 20px; margin: 0; background: var(--mg-surface); border: 1px solid var(--mg-border); border-radius: 10px; }
+.management-workspace .team-permission-group-heading { @apply flex items-start gap-3; float: none; width: 100%; margin-bottom: 16px; padding: 0; }
+.management-workspace .team-permission-group-icon { @apply inline-flex shrink-0 items-center justify-center; width: 28px; height: 28px; color: var(--mg-accent); background: var(--mg-accent-soft); border-radius: 6px; font-size: 0.875rem; }
+.management-workspace .team-permission-group-copy { @apply flex min-w-0 flex-col gap-1; }
+.management-workspace .team-permission-group-title { color: var(--mg-ink); font-size: 0.875rem; font-weight: 600; }
+.management-workspace .team-permission-group-description { color: var(--mg-muted); font-size: 0.75rem; line-height: 1.5; }
+.management-workspace .team-permission-group-options { @apply grid gap-2; }
+.management-workspace .team-permission-option { @apply grid items-center gap-2; grid-template-columns: 18px 24px minmax(0, 1fr); min-height: 48px; padding: 10px; border: 1px solid var(--mg-border); border-radius: 7px; cursor: pointer; transition: border-color 160ms ease, background-color 160ms ease; }
+.management-workspace .team-permission-option:hover:not(.is-disabled) { border-color: var(--mg-accent); background: var(--mg-soft); }
+.management-workspace .team-permission-option.is-selected,
+.management-workspace .team-permission-option:has(.form-check-input:checked) { border-color: var(--mg-accent); background: var(--mg-accent-soft); }
+.management-workspace .team-permission-option .form-check-input { width: 18px; height: 18px; margin: 0; }
+.management-workspace .team-permission-option .team-permission-icon { width: 24px; height: 24px; background: transparent; font-size: 0.8125rem; }
+.management-workspace .team-permission-label { min-width: 0; color: var(--mg-ink); font-size: 0.8125rem; line-height: 1.5; overflow-wrap: anywhere; }
+.management-workspace .team-permission-option.is-disabled { background: var(--mg-soft); cursor: not-allowed; }
+.management-workspace .team-permission-option.is-disabled :is(.team-permission-label, .team-permission-icon) { color: var(--mg-muted); }
+.management-workspace .team-permission-dependency-hint { @apply flex items-start gap-2; margin: 12px 0 0; color: var(--mg-muted); font-size: 0.75rem; line-height: 1.6; }
+.management-workspace .team-active-switch { @apply flex items-center gap-2; padding-left: 0; }
+.management-workspace .team-active-switch .form-check-input { float: none; width: 40px; height: 24px; margin: 0; cursor: pointer; }
+.management-workspace [data-team-status-label] { font-size: 0.8125rem; }
+.management-workspace [data-team-status-label].is-active { color: var(--mg-positive); }
+.management-workspace [data-team-status-label].is-inactive { color: var(--mg-muted); }
+.management-workspace .team-actions { padding-top: 24px !important; margin-top: 28px !important; border-top: 1px solid var(--mg-border); }
+.management-workspace .team-create-form[aria-busy="true"] { cursor: progress; }
+.management-workspace .team-create-form [data-team-submit]:disabled { opacity: 0.65; }
+.management-workspace .team-search-form { @apply flex flex-wrap items-end gap-2; }
+.management-workspace .team-search-field { min-width: 0; flex: 1 1 200px; }
+.management-workspace .team-search-field .form-label { font-size: 0.75rem; }
+.management-workspace .team-list-card > .card-body { padding: 24px !important; }
+.management-workspace .team-table { width: 100%; }
+.management-workspace .team-table td { border-bottom: 1px solid var(--mg-border); }
+.management-workspace .team-table tbody tr:last-child td { border-bottom: 0; }
+body[data-brand] .management-workspace .team-member-avatar { @apply inline-flex items-center justify-center; width: 40px; height: 40px; flex: 0 0 40px; color: var(--mg-accent) !important; background: var(--mg-accent-soft) !important; border: 1px solid var(--mg-border); border-radius: 10px !important; font-size: 0.8125rem; font-weight: 600; }
+.management-workspace .team-identity { min-width: 0; }
+.management-workspace .team-identity strong { display: block; margin-bottom: 3px; }
+.management-workspace .team-table .btn { white-space: nowrap; }
+.management-workspace .team-table .badge { font-size: 0.6875rem; font-weight: 500; padding: 5px 8px; border-radius: 5px; }
+.management-workspace .team-table :is(.badge.text-bg-primary, .badge.text-bg-secondary) { color: var(--mg-accent) !important; background: var(--mg-accent-soft) !important; }
+.management-workspace .team-table .badge.text-bg-warning { color: #795312 !important; background: #fff1d8 !important; }
+.management-workspace .team-table .form-switch { @apply flex items-center gap-2; padding-left: 0; }
+.management-workspace .team-table .form-switch .form-check-input { float: none; margin: 0; }
+.management-workspace .team-table .form-check-input { width: 36px; height: 22px; }
+.management-workspace .team-empty-icon { @apply inline-flex items-center justify-center; width: 56px; height: 56px; font-size: 1.5rem; }
+.management-workspace .team-rules-card { margin-top: 24px; background: var(--mg-soft) !important; }
+.management-workspace .team-rules-card > .card-body { padding: 20px 24px !important; }
+.management-workspace .team-rules-card .badge { color: var(--mg-accent) !important; background: transparent !important; }
+.management-workspace .team-current-data { padding: 20px; background: var(--mg-soft); border: 1px solid var(--mg-border); border-radius: 8px; }
+@media (min-width: 768px) {
+    .management-workspace .team-permission-group-options { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 767px) {
+    .management-workspace .team-create-modal > .card-body { padding: 24px 16px !important; }
+    .management-workspace .team-list-card > .card-body { padding: 20px 16px !important; }
+    .management-workspace .team-permission-group { padding: 16px; }
+    .management-workspace .team-permission-select-all { grid-template-columns: 20px minmax(0, 1fr); gap: 10px; }
+    .management-workspace .team-permission-select-all-icon { display: none; }
+    .management-workspace .team-permission-select-all-status { grid-column: 2; }
+    .management-workspace .team-permission-group-options { grid-template-columns: minmax(0, 1fr); }
+    .management-workspace .team-table { display: block; min-width: 0; }
+    .management-workspace .team-table thead { display: none; }
+    .management-workspace .team-table tbody { display: block; }
+    .management-workspace .team-member-row { display: block; padding: 20px 0; border-top: 1px solid var(--mg-border); }
+    body[data-brand] .management-workspace .team-member-row td { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; padding: 8px 0 !important; border: 0; text-align: right; }
+    .management-workspace .team-member-row td::before { content: attr(data-label); flex: 0 0 70px; color: var(--mg-muted); font-size: 0.75rem; text-align: left; }
+    body[data-brand] .management-workspace .team-member-row td:first-child { display: block; padding: 0 0 16px !important; text-align: left; }
+    .management-workspace .team-member-row td:first-child::before { content: none; }
+    .management-workspace .team-member-row td > a { min-width: 0; overflow-wrap: anywhere; }
+    .management-workspace .team-member-row td:last-child .d-inline-flex { gap: 8px !important; }
+    .management-workspace .team-invitation-state { min-width: 0; text-align: right; }
+    .management-workspace .team-actions .btn { width: 100%; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .management-workspace .team-permission-option,
+    .management-workspace .team-permission-select-all { transition: none; }
+}

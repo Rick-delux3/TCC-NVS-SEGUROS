@@ -10,15 +10,20 @@
     "license": "MIT",
     "require": {
         "php": "^8.2",
+        "barryvdh/laravel-dompdf": "^3.1",
+        "doctrine/dbal": "^4.4",
         "laravel-lang/lang": "~11.0",
         "laravel/fortify": "^1.32",
         "laravel/framework": "^12.0",
+        "laravel/reverb": "^1.0",
+        "laravel/sanctum": "^4.0",
         "laravel/tinker": "^2.10.1",
-        "pragmarx/google2fa-laravel": "^2.3"
+        "pragmarx/google2fa-laravel": "^2.3",
+        "resend/resend-php": "^1.5"
     },
     "require-dev": {
         "fakerphp/faker": "^1.23",
-        "laravel/boost": "^1.7",
+        "laravel/boost": "2.3.2",
         "laravel/breeze": "^2.3",
         "laravel/pail": "^1.2.2",
         "laravel/pint": "^1.24",
@@ -33,7 +38,10 @@
             "App\\": "app/",
             "Database\\Factories\\": "database/factories/",
             "Database\\Seeders\\": "database/seeders/"
-        }
+        },
+        "files": [
+            "app/Support/helpers.php"
+        ]
     },
     "autoload-dev": {
         "psr-4": {
@@ -50,8 +58,9 @@
             "npm run build"
         ],
         "dev": [
+            "@php artisan db:seed --class=TokioCnaeSeeder --no-interaction",
             "Composer\\Config::disableProcessTimeout",
-            "npx concurrently -c \"#93c5fd,#c4b5fd,#fdba74\" \"php artisan serve\" \"php artisan queue:listen --tries=1\" \"npm run dev\" --names='server,queue,vite'"
+            "npx concurrently --kill-others --names=server,reverb,analysis-1,analysis-2,analysis-3,analysis-4,results,leadlovers,broadcasts,default,vite \"php artisan serve\" \"php artisan reverb:start --debug\" \"php artisan queue:listen --queue=insurance-analyses --sleep=1 --tries=3 --timeout=210\" \"php artisan queue:listen --queue=insurance-analyses --sleep=1 --tries=3 --timeout=210\" \"php artisan queue:listen --queue=insurance-analyses --sleep=1 --tries=3 --timeout=210\" \"php artisan queue:listen --queue=insurance-analyses --sleep=1 --tries=3 --timeout=210\" \"php artisan queue:listen --queue=insurance-results --sleep=1 --tries=3 --timeout=210\" \"php artisan queue:listen --queue=leadlovers --sleep=1 --tries=3 --timeout=330\" \"php artisan queue:listen --queue=broadcasts --sleep=1 --tries=3 --timeout=60\" \"php artisan queue:listen --queue=default --sleep=1 --tries=3 --timeout=150\" \"npm run dev\""
         ],
         "test": [
             "@php artisan config:clear --ansi",

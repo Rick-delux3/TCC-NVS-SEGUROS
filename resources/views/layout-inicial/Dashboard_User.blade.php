@@ -1,3 +1,7 @@
+@php
+    $companyWorkspace = config('branding.active', 'tcc') === 'tcc'
+        && request()->routeIs('company.dashboard', 'profile.edit');
+@endphp
 <!DOCTYPE html>
 <html lang="pt-br">
 <head>
@@ -5,51 +9,34 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="csrf-token" content="{{ csrf_token() }}">
     <meta http-equiv="X-UA-Compatible" content="ie=edge">
-    <link rel="icon" type="image/jpeg" href="{{ asset('imgs/logo-header.jpg') }}">
+    <x-brand-favicon />
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/css/bootstrap.min.css" rel="stylesheet" integrity="sha384-sRIl4kxILFvY47J16cr9ZwB07vP4J8+LH7qKQnuqkuIAvNWLzeN8tE5YBujZqJLB" crossorigin="anonymous">
-    @vite(['resources/css/welcome.css', 'resources/js/app.js'])
-    @vite(['resources/css/form-register.css'])
+    @vite(['resources/css/header-dashboard-user.css', 'resources/js/app.js'])
+    @vite([
+        'resources/css/dashboard-user.css',
+        'resources/css/lead-filters.css',
+        'resources/css/leadlovers-correction.css',
+        'resources/js/dashboard-user.js',
+    ])
+    @vite(['resources/css/branding.css'])
+    @if ($companyWorkspace)
+        @vite('resources/css/company-workspace.css')
+    @endif
+    @stack('dashboard-styles')
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400..900&family=Press+Start+2P&family=Roboto+Condensed:ital,wght@0,100..900;1,100..900&family=Sansation:ital,wght@0,300;0,400;0,700;1,300;1,400;1,700&family=TASA+Explorer:wght@400..800&display=swap" rel="stylesheet">
-    <title>AkiAluga</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+    <title>{{ config('branding.profiles.'.config('branding.active', 'tcc').'.name', 'NVS Seguros') }}</title>
 </head>
-    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/js/bootstrap.bundle.min.js" integrity="sha384-FKyoEForCGlyvwx9Hj09JcYn3nv7wiPVlz7YYwJrWVcXK/BmnVDxM+D2scQbITxI" crossorigin="anonymous"></script>
-    <script>
-        document.addEventListener('DOMContentLoaded', function () {
-        @if (session('success'))
-                let ModalSuccess = new bootstrap.Modal(document.getElementById('ModalSucess'));
-                ModalSuccess.show();
-        @endif
-        });
-    </script>
-<body>
-    @if (session('success'))
-            <div class="modal fade" id="ModalSucess" tabindex="-1">
-                <div class="modal-dialog modal-dialog-centered">
-                    <div class="modal-content">
-                    <div class="modal-header">
-                        <h1 class="modal-title fs-5" id="staticBackdropLabel">Sucesso</h1>
-                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button>
-                    </div>
-                    <div class="modal-body">
-                       {{ session('success') }}
-                    </div>
-                    <div class="modal-footer">
-                        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Fechar</button>
-                    </div>
-                    </div>
-                </div>
-            </div>  
-    @endif
-    @include('layout-inicial.partials.header_welcome')
-
+<body @class(['dashboard-user-body', 'company-workspace' => $companyWorkspace]) data-brand="{{ config('branding.active', 'tcc') }}">
+    @include('layout-inicial.partials.header_imob')
+    
     <main>
         @yield('content_w')
     </main>
-
-
-    @include('layout-inicial.partials.footer_welcome')
+    
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/js/bootstrap.bundle.min.js" integrity="sha384-FKyoEForCGlyvwx9Hj09JcYn3nv7wiPVlz7YYwJrWVcXK/BmnVDxM+D2scQbITxI" crossorigin="anonymous"></script>
 
 
 </body>

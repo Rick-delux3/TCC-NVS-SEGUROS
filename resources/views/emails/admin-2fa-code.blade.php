@@ -1,14 +1,11 @@
-<!DOCTYPE html>
-<html>
-<body>
-    <h2>Codigo de verificacao administrativa</h2>
-
-    <p>Use o codigo abaixo para finalizar o login no painel admin:</p>
-
-    <h1 style="font-size: 32px; letter-spacing: 5px;">
-        {{ $code }}
-    </h1>
-
-    <p>Este codigo expira em 10 minutos.</p>
-</body>
-</html>
+@include('emails.partials.two-factor-message', [
+    'subject' => 'Código de verificação administrativa',
+    'preheader' => "Use o código {$code} para confirmar seu primeiro acesso.",
+    'eyebrow' => 'Acesso seguro',
+    'heading' => 'Confirme seu acesso',
+    'greeting' => 'Olá, '.($admin->name ?? 'corretor').'.',
+    'introduction' => 'Use o código abaixo para confirmar sua identidade e continuar no painel administrativo:',
+    'warningTitle' => 'Este código é pessoal e intransferível.',
+    'warningText' => 'Não reconhece esta tentativa? Ignore esta mensagem e entre em contato com o administrador.',
+    'footerLabel' => 'Painel administrativo',
+])

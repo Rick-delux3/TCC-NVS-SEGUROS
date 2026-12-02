@@ -1,0 +1,36 @@
+- main [ref=f1e2]:
+  - generic [ref=f1e4]:
+    - complementary [ref=f1e5]:
+      - generic [ref=f1e7]:
+        - generic [ref=f1e8]: Portal da empresa
+        - heading "Acesse sua área CRM" [level=2] [ref=f1e9]
+        - paragraph [ref=f1e10]: Entre com suas credenciais para acompanhar os beneficiários e organizar o relacionamento da sua empresa no CRM.
+        - generic [ref=f1e11]:
+          - generic [ref=f1e12]: Análises centralizadas
+          - generic [ref=f1e13]: Acompanhamento de leads
+          - generic [ref=f1e14]: Fluxo seguro para sua equipe
+        - paragraph [ref=f1e15]: © 2026 NVS. Ambiente seguro e monitorado.
+    - generic [ref=f1e16]:
+      - generic [ref=f1e17]:
+        - generic [ref=f1e18]: Acesso ao portal
+        - heading "Login da empresa" [level=1] [ref=f1e19]
+        - paragraph [ref=f1e20]: Informe o e-mail e a senha cadastrados para continuar.
+      - generic [ref=f1e21]:
+        - generic [ref=f1e22]:
+          - generic [ref=f1e23]: E-mail
+          - textbox "E-mail" [ref=f1e25]:
+            - /placeholder: contato@imobiliaria.com.br
+        - generic [ref=f1e26]:
+          - generic [ref=f1e27]: Senha
+          - generic [ref=f1e28]:
+            - textbox "Senha" [ref=f1e29]:
+              - /placeholder: Sua senha de acesso
+            - button "Mostrar senha" [ref=f1e30] [cursor=pointer]
+        - generic [ref=f1e34]:
+          - generic [ref=f1e35]: Esqueceu sua senha?
+          - link "Redefinir senha" [ref=f1e36] [cursor=pointer]:
+            - /url: http://127.0.0.1:8000/empresa/forgot-password
+        - generic [ref=f1e37]:
+          - button "Entrar" [ref=f1e38] [cursor=pointer]
+          - link "Cadastrar empresa" [ref=f1e39] [cursor=pointer]:
+            - /url: http://127.0.0.1:8000/empresa/form

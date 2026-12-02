@@ -1,0 +1,748 @@
+body.auth-layout-body.tcc-error-body {
+    background: #f4f7f9;
+}
+
+body.tcc-error-body .auth-layout-main.tcc-error-main {
+    @apply flex min-h-[100dvh] items-center justify-center px-4 py-6 sm:px-6 sm:py-10;
+    background: #f4f7f9;
+}
+
+.tcc-error-body .error-page {
+    @apply w-full p-0;
+    max-width: 880px;
+    padding: 0 !important;
+}
+
+.tcc-error-body .error-shell {
+    @apply grid grid-cols-1 border-0;
+    border-radius: 0 !important;
+    box-shadow: 0 20px 48px rgb(15 23 42 / 12%) !important;
+}
+
+.tcc-error-body .error-aside {
+    @apply relative w-full overflow-hidden;
+    min-height: 280px !important;
+    background: #030133 !important;
+}
+
+.tcc-error-body .error-background-logo {
+    @apply absolute inset-0 m-auto h-auto w-4/5 max-w-[24rem] object-contain object-center opacity-80;
+    max-height: 75%;
+}
+
+.tcc-error-body .error-logo-overlay {
+    @apply absolute inset-0;
+    background: rgb(3 1 51 / 60%);
+}
+
+.tcc-error-body .error-aside-copy {
+    @apply gap-3;
+    min-height: 280px !important;
+    padding: 28px !important;
+}
+
+.tcc-error-body .error-aside-copy > .badge {
+    border-radius: 0 !important;
+    background: #fd1e6e !important;
+    font-size: 0.6875rem;
+    letter-spacing: 0.08em;
+}
+
+.tcc-error-body .error-aside-copy h2 {
+    @apply mb-0 text-2xl leading-tight;
+}
+
+.tcc-error-body .error-aside-copy p {
+    color: #e2e8f0 !important;
+    font-size: 0.875rem;
+    line-height: 1.6;
+}
+
+.tcc-error-body .error-content {
+    @apply w-full;
+    padding: 28px !important;
+}
+
+.tcc-error-body .error-content h1 {
+    font-size: clamp(1.75rem, 3vw, 2.25rem);
+    line-height: 1.15;
+}
+
+.tcc-error-body .error-content :is(p, small) {
+    font-size: 0.875rem;
+    line-height: 1.6;
+}
+
+.tcc-error-body .error-content .btn {
+    @apply flex min-h-12 items-center justify-center px-4 py-3 text-base;
+    border-radius: 0;
+}
+
+.tcc-error-body .error-content .btn.text-white {
+    background: #030133 !important;
+}
+
+.tcc-error-body .error-content .btn.text-white:hover {
+    background: #17134f !important;
+}
+
+@media (min-width: 768px) {
+    .tcc-error-body .error-shell {
+        grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr);
+    }
+
+    .tcc-error-body .error-aside-copy {
+        min-height: 440px !important;
+        padding: 32px !important;
+    }
+
+    .tcc-error-body .error-content {
+        padding: 36px !important;
+    }
+}
+
+body.auth-layout-body.tcc-company-auth-body {
+    background: #f4f7f9;
+}
+
+body.auth-layout-body .auth-layout-main.tcc-company-auth-main {
+    min-height: calc(100dvh - 108px);
+    padding: 32px 24px 48px;
+    background: #f4f7f9;
+}
+
+.tcc-company-auth {
+    width: 100%;
+    min-height: calc(100dvh - 188px);
+    padding: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.tcc-company-auth :is(.client-auth-shell, .admin-auth-shell),
+.tcc-company-auth :is(.client-register-shell, .admin-register-shell) {
+    width: min(100%, 1100px);
+    min-height: 600px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    overflow: hidden;
+    border: 0;
+    border-radius: 0;
+    background: #ffffff;
+    box-shadow: 0 25px 48px rgb(15 23 42 / 20%);
+}
+
+.tcc-company-auth :is(.client-register-shell, .admin-register-shell) {
+    min-height: 760px;
+}
+
+.tcc-company-auth :is(.client-auth-aside, .admin-auth-aside),
+.tcc-company-auth :is(.client-register-aside, .admin-register-aside) {
+    min-height: inherit;
+    background: #030133;
+}
+
+.tcc-company-auth :is(.client-auth-aside, .admin-auth-aside) > img:not(.auth-media-logo),
+.tcc-company-auth :is(.client-register-aside, .admin-register-aside) > img:not(.auth-media-logo) {
+    min-height: inherit;
+    opacity: 0.3;
+    filter: grayscale(1);
+    mix-blend-mode: luminosity;
+}
+
+.tcc-company-auth .auth-media-logo {
+    display: none;
+}
+
+.tcc-company-auth :is(.client-auth-overlay, .admin-auth-overlay),
+.tcc-company-auth :is(.client-register-overlay, .admin-register-overlay) {
+    justify-content: space-between;
+    padding: 56px;
+    background: rgb(3 1 51 / 80%);
+}
+
+.tcc-company-auth :is(.client-badge, .admin-badge),
+.tcc-company-auth :is(.client-auth-kicker, .admin-auth-badge),
+.tcc-company-auth :is(.client-register-kicker, .admin-register-kicker) {
+    border-radius: 0;
+    background: #fff0f6;
+    color: #fd1e6e;
+    font-size: 0.625rem;
+    letter-spacing: 0.14em;
+}
+
+.tcc-company-auth :is(.client-badge, .admin-badge) {
+    padding: 6px 12px;
+    background: #fd1e6e;
+    color: #ffffff;
+}
+
+.tcc-company-auth :is(.client-auth-overlay, .admin-auth-overlay) h2,
+.tcc-company-auth :is(.client-register-overlay, .admin-register-overlay) h2 {
+    max-width: 18rem;
+    font-size: clamp(1.875rem, 3vw, 2.25rem);
+    line-height: 1.15;
+}
+
+.tcc-company-auth :is(.client-auth-overlay, .admin-auth-overlay) p,
+.tcc-company-auth :is(.client-register-overlay, .admin-register-overlay) p {
+    max-width: 21rem;
+    color: #d1d5db;
+    font-size: 0.875rem;
+    line-height: 1.65;
+}
+
+.tcc-company-auth :is(.client-auth-points, .admin-auth-points),
+.tcc-company-auth :is(.client-register-points, .admin-register-points) {
+    display: grid;
+    gap: 16px;
+}
+
+.tcc-company-auth :is(.client-auth-points, .admin-auth-points) span,
+.tcc-company-auth :is(.client-register-points, .admin-register-points) span {
+    min-height: 52px;
+    padding: 14px 16px;
+    border: 1px solid rgb(255 255 255 / 20%);
+    border-radius: 0;
+    background: rgb(255 255 255 / 5%);
+    backdrop-filter: blur(8px);
+    font-size: 0.875rem;
+}
+
+.tcc-company-auth :is(.client-auth-points, .admin-auth-points) span::before,
+.tcc-company-auth :is(.client-register-points, .admin-register-points) span::before {
+    width: 8px;
+    height: 8px;
+    flex-basis: 8px;
+    border-radius: 0;
+    background: #fd1e6e;
+    box-shadow: none;
+}
+
+.tcc-company-auth .tcc-company-auth-aside-note {
+    align-self: end;
+    margin: 0;
+    color: rgb(255 255 255 / 50%);
+    font-size: 0.75rem;
+}
+
+.tcc-company-auth :is(.client-auth-card, .admin-auth-card),
+.tcc-company-auth :is(.client-register-card, .admin-register-card) {
+    padding: 56px;
+    border-radius: 0;
+    background: #ffffff;
+}
+
+.tcc-company-auth :is(.client-auth-header, .admin-auth-header),
+.tcc-company-auth :is(.client-register-header, .admin-register-header) {
+    margin-bottom: 36px;
+}
+
+.tcc-company-auth :is(.client-auth-header, .admin-auth-header) h1,
+.tcc-company-auth :is(.client-register-header, .admin-register-header) h1 {
+    color: #030133;
+    font-size: 1.5rem;
+}
+
+.tcc-company-auth :is(.client-auth-header, .admin-auth-header) p,
+.tcc-company-auth :is(.client-register-header, .admin-register-header) p {
+    margin-bottom: 0;
+    color: #6b7280;
+}
+
+.tcc-company-auth :is(.client-field, .admin-field) {
+    margin-bottom: 24px;
+}
+
+.tcc-company-auth :is(.client-label, .admin-label) {
+    margin-bottom: 8px;
+    color: #030133;
+    font-size: 0.875rem;
+}
+
+.tcc-company-auth :is(.client-input, .admin-input) {
+    min-height: 48px;
+    padding: 12px 14px;
+    border: 2px solid #9ca3af !important;
+    border-radius: 0 !important;
+    background: #f9fafb !important;
+}
+
+.tcc-company-auth :is(.client-input, .admin-input):focus {
+    border-color: #030133 !important;
+    box-shadow: 0 0 0 1px #030133 !important;
+    background: #ffffff !important;
+}
+
+.tcc-company-auth :is(.client-input-wrap, .admin-input-wrap) :is(.client-input--with-icon, .admin-input--with-icon) {
+    padding-left: 42px;
+}
+
+.tcc-company-auth .password-toggle-button {
+    border-radius: 0;
+    background: transparent;
+    color: #4b5563;
+}
+
+.tcc-company-auth .password-toggle-button:hover,
+.tcc-company-auth .password-toggle-button:focus-visible {
+    background: transparent;
+    color: #030133;
+    box-shadow: none;
+}
+
+.tcc-company-auth .client-recovery-box {
+    padding: 12px;
+    border: 2px solid #e5e7eb;
+    border-radius: 0;
+    background: #f9fafb;
+}
+
+.tcc-company-auth .client-recovery-box a {
+    color: #146fb6;
+}
+
+.tcc-company-auth :is(.client-submit, .admin-submit),
+.tcc-company-auth :is(.client-outline-link, .admin-outline-link) {
+    min-height: 52px;
+    border-radius: 0;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+}
+
+.tcc-company-auth :is(.client-submit, .admin-submit) {
+    background: #030133;
+}
+
+.tcc-company-auth :is(.client-submit, .admin-submit):hover {
+    background: #146fb6;
+    transform: none;
+}
+
+.tcc-company-auth :is(.client-outline-link, .admin-outline-link) {
+    margin-top: 12px;
+    border: 2px solid #e5e7eb;
+}
+
+.tcc-company-auth :is(.client-outline-link, .admin-outline-link):hover {
+    border-color: #030133;
+    background: #f9fafb;
+    color: #030133;
+}
+
+.tcc-company-auth.password-reset-page {
+    font-family: var(--font-principal), "Sansation", sans-serif;
+}
+
+.tcc-company-auth .password-reset-note,
+.tcc-company-auth .password-reset-alert {
+    border-radius: 0;
+}
+
+.tcc-company-auth .password-reset-note {
+    background: #f9fafb;
+    color: #55658c;
+}
+
+@media (max-width: 767px) {
+    body.auth-layout-body .auth-layout-main.tcc-company-auth-main {
+        padding: 20px 12px 32px;
+    }
+
+    .tcc-company-auth :is(.client-auth-shell, .admin-auth-shell),
+    .tcc-company-auth :is(.client-register-shell, .admin-register-shell) {
+        grid-template-columns: 1fr;
+    }
+
+    .tcc-company-auth :is(.client-auth-aside, .admin-auth-aside),
+    .tcc-company-auth :is(.client-register-aside, .admin-register-aside) {
+        min-height: 310px;
+    }
+
+    .tcc-company-auth :is(.client-auth-aside, .admin-auth-aside) > img:not(.auth-media-logo),
+    .tcc-company-auth :is(.client-register-aside, .admin-register-aside) > img:not(.auth-media-logo) {
+        min-height: 310px;
+    }
+
+    .tcc-company-auth :is(.client-auth-overlay, .admin-auth-overlay),
+    .tcc-company-auth :is(.client-register-overlay, .admin-register-overlay),
+    .tcc-company-auth :is(.client-auth-card, .admin-auth-card),
+    .tcc-company-auth :is(.client-register-card, .admin-register-card) {
+        padding: 32px 24px;
+    }
+
+    .tcc-company-auth :is(.client-auth-points, .admin-auth-points),
+    .tcc-company-auth :is(.client-register-points, .admin-register-points),
+    .tcc-company-auth .tcc-company-auth-aside-note {
+        display: none;
+    }
+}
+
+body[data-brand="tcc"] .tcc-auth-logo-aside > img.tcc-auth-background-logo {
+    @apply absolute inset-0 m-auto h-auto max-h-[75%] min-h-0 w-4/5 max-w-[24rem] object-contain object-center opacity-80;
+    filter: none;
+    mix-blend-mode: normal;
+}
+
+body[data-brand="tcc"] .tcc-auth-logo-aside > :is(.client-auth-overlay, .client-register-overlay, .admin-auth-overlay, .admin-register-overlay, .password-reset-overlay, .verify-overlay) {
+    background: rgb(3 1 51 / 60%);
+}
+
+.tcc-verification-body .standalone-auth-page,
+.tcc-verification-body .standalone-auth-main {
+    background: #f4f7f9;
+}
+
+.tcc-verification-body .standalone-auth-main {
+    @apply flex min-h-[100dvh] items-center justify-center px-4 py-6 sm:px-6 sm:py-10;
+}
+
+.tcc-verification-body .verify-shell {
+    @apply max-w-[980px] grid-cols-1 border-0 rounded-none;
+    animation: none;
+    box-shadow: 0 25px 48px rgb(15 23 42 / 20%);
+}
+
+.tcc-verification-body .verify-aside {
+    @apply min-h-[310px] overflow-hidden;
+    background: #030133;
+}
+
+.tcc-verification-body .verify-overlay {
+    @apply relative flex min-h-[310px] flex-col justify-end gap-4 px-6 py-8;
+    height: 100%;
+}
+
+.tcc-verification-body .verify-badge {
+    @apply mb-0 rounded-none px-3 py-2 text-xs tracking-widest;
+    background: #fd1e6e;
+}
+
+.tcc-verification-body .verify-overlay h2 {
+    @apply mb-0 text-3xl leading-tight;
+}
+
+.tcc-verification-body .verify-card {
+    @apply flex flex-col justify-center px-6 py-8;
+}
+
+.tcc-verification-body .verify-header h1 {
+    @apply text-3xl leading-tight;
+}
+
+.tcc-verification-body :is(.verify-header p, .verify-note, .verify-tip) {
+    @apply text-sm leading-relaxed;
+    color: #55658c;
+}
+
+.tcc-verification-body .status-box {
+    @apply rounded-none border px-4 py-3 text-sm;
+}
+
+.tcc-verification-body .verify-label {
+    @apply mb-2 text-sm;
+    color: #030133;
+}
+
+.tcc-verification-body .code-input {
+    @apply h-14 rounded-none border-2 text-2xl;
+    background: #f9fafb;
+    letter-spacing: 0.35em;
+    font-variant-numeric: tabular-nums;
+}
+
+.tcc-verification-body .code-input:focus {
+    border-color: #030133;
+    box-shadow: 0 0 0 3px rgb(3 1 51 / 12%);
+}
+
+.tcc-verification-body :is(.verify-submit, .verify-resend) {
+    @apply min-h-12 rounded-none px-4 py-3 text-sm;
+}
+
+.tcc-verification-body .verify-submit {
+    background: #030133;
+}
+
+.tcc-verification-body :is(.verify-submit, .verify-resend):focus-visible {
+    outline: 2px solid #146fb6;
+    outline-offset: 3px;
+}
+
+@media (min-width: 768px) {
+    .tcc-verification-body .verify-shell { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .tcc-verification-body .verify-aside { min-height: 560px; }
+    .tcc-verification-body :is(.verify-overlay, .verify-card) { padding: 40px; }
+}
+
+body.auth-layout-body .auth-layout-main.tcc-company-auth-main--standalone {
+    @apply flex min-h-[100dvh] items-center justify-center px-4 py-6 sm:px-6 sm:py-10;
+}
+
+.tcc-company-auth-main--standalone > .tcc-company-auth {
+    @apply min-h-0;
+}
+
+/*
+ * Cadastro de imobiliária: card no tamanho do login, cabeçalho e ações fixos,
+ * apenas a lista de campos rola dentro do card (desktop).
+ */
+.tcc-company-auth.tcc-company-register .client-register-shell {
+    width: min(100%, 980px);
+    max-width: 980px;
+    min-height: 0;
+}
+
+.tcc-company-auth.tcc-company-register .client-register-header {
+    margin-bottom: 20px;
+}
+
+.tcc-company-auth.tcc-company-register .client-register-header p {
+    margin-top: 6px;
+}
+
+.tcc-company-auth.tcc-company-register .client-field {
+    margin-bottom: 16px;
+}
+
+.tcc-company-auth.tcc-company-register .client-label {
+    margin-bottom: 6px;
+}
+
+.tcc-company-auth.tcc-company-register .client-grid {
+    column-gap: 16px;
+}
+
+.tcc-company-auth.tcc-company-register .client-grid--address {
+    column-gap: 12px;
+}
+
+.tcc-company-auth.tcc-company-register .client-input--uf {
+    padding-inline: 8px;
+}
+
+.tcc-company-auth.tcc-company-register .client-input.is-invalid {
+    border-color: #dc2626 !important;
+}
+
+.tcc-company-auth.tcc-company-register .client-input.is-invalid:focus {
+    box-shadow: 0 0 0 1px #dc2626 !important;
+}
+
+.tcc-company-auth.tcc-company-register .client-actions {
+    display: grid;
+    grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+    gap: 12px;
+    margin-top: 0;
+    padding-top: 16px;
+    border-top: 1px solid #e5e7eb;
+}
+
+.tcc-company-auth.tcc-company-register :is(.client-submit, .client-outline-link) {
+    min-height: 48px;
+    margin-top: 0;
+}
+
+@media (min-width: 992px) {
+    .tcc-company-auth.tcc-company-register .client-register-shell {
+        grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+        height: min(640px, calc(100dvh - 80px));
+        min-height: 540px;
+    }
+
+    .tcc-company-auth.tcc-company-register .client-register-aside {
+        min-height: 0;
+    }
+
+    .tcc-company-auth.tcc-company-register .client-register-overlay {
+        padding: 48px;
+    }
+
+    .tcc-company-auth.tcc-company-register .client-register-card {
+        min-height: 0;
+        justify-content: flex-start;
+        overflow: hidden;
+        padding: 40px 40px 32px;
+    }
+
+    .tcc-company-auth.tcc-company-register .client-register-form {
+        display: flex;
+        flex: 1 1 auto;
+        flex-direction: column;
+        min-height: 0;
+    }
+
+    .tcc-company-auth.tcc-company-register .client-register-fields {
+        flex: 1 1 auto;
+        min-height: 0;
+        /* Margem negativa leva a barra de rolagem para o respiro do card,
+           mantendo os campos alinhados ao cabeçalho e às ações. */
+        margin: 0 -20px 0 -4px;
+        padding: 4px 14px 8px 4px;
+        scrollbar-gutter: stable;
+        overflow-y: auto;
+        overscroll-behavior: contain;
+        /* Sombras que indicam conteúdo acima/abaixo durante a rolagem. */
+        background:
+            linear-gradient(#ffffff 30%, rgb(255 255 255 / 0%)) top / 100% 24px no-repeat local,
+            linear-gradient(rgb(255 255 255 / 0%), #ffffff 70%) bottom / 100% 24px no-repeat local,
+            radial-gradient(farthest-side at 50% 0, rgb(3 1 51 / 16%), transparent) top / 100% 10px no-repeat scroll,
+            radial-gradient(farthest-side at 50% 100%, rgb(3 1 51 / 16%), transparent) bottom / 100% 10px no-repeat scroll;
+    }
+
+    .tcc-company-auth.tcc-company-register .client-register-fields::-webkit-scrollbar {
+        width: 6px;
+    }
+
+    .tcc-company-auth.tcc-company-register .client-register-fields::-webkit-scrollbar-thumb {
+        background: #9ca3af;
+    }
+
+    .tcc-company-auth.tcc-company-register .client-register-fields::-webkit-scrollbar-thumb:hover {
+        background: #030133;
+    }
+
+    @supports not selector(::-webkit-scrollbar) {
+        .tcc-company-auth.tcc-company-register .client-register-fields {
+            scrollbar-width: thin;
+            scrollbar-color: #9ca3af transparent;
+        }
+    }
+
+    .tcc-company-auth.tcc-company-register .client-register-points {
+        gap: 10px;
+    }
+
+    .tcc-company-auth.tcc-company-register .client-register-points span {
+        min-height: 44px;
+        padding: 10px 14px;
+    }
+}
+
+@media (min-width: 992px) and (max-height: 720px) {
+    .tcc-company-auth.tcc-company-register .client-register-points {
+        display: none;
+    }
+}
+
+@media (max-width: 991px) {
+    .tcc-company-auth.tcc-company-register .client-register-shell {
+        grid-template-columns: 1fr;
+        max-width: 640px;
+    }
+
+    .tcc-company-auth.tcc-company-register .client-register-aside {
+        min-height: 0;
+    }
+
+    /* Empilhado: o overlay entra no fluxo para o aside crescer com o texto. */
+    .tcc-company-auth.tcc-company-register .client-register-overlay {
+        position: relative;
+        min-height: 240px;
+        justify-content: flex-end;
+        gap: 12px;
+        padding: 32px 28px;
+    }
+
+    .tcc-company-auth.tcc-company-register :is(.client-register-points, .tcc-company-auth-aside-note) {
+        display: none;
+    }
+
+    .tcc-company-auth.tcc-company-register .client-register-card {
+        padding: 32px 28px;
+    }
+}
+
+@media (max-width: 420px) {
+    .tcc-company-auth.tcc-company-register .client-actions {
+        grid-template-columns: 1fr;
+    }
+
+    .tcc-company-auth.tcc-company-register .client-register-card {
+        padding: 28px 20px;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .tcc-company-auth,
+    .tcc-company-auth * {
+        animation: none !important;
+        transition: none !important;
+    }
+}
+
+.tcc-company-auth .admin-auth-card {
+    @apply flex flex-col justify-center;
+}
+
+.tcc-company-auth .admin-auth-form .admin-field {
+    @apply mb-6;
+}
+
+
+
+.tcc-ceo-login .admin-input {
+    @apply text-base font-normal leading-normal;
+}
+
+.tcc-ceo-login :is(.admin-label, .admin-submit, .admin-outline-link) {
+    @apply text-sm font-bold leading-normal;
+}
+
+.tcc-ceo-login .admin-outline-link {
+    @apply normal-case tracking-normal focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4;
+}
+
+.tcc-ceo-login .admin-auth-note {
+    @apply mt-5 text-slate-500;
+}
+
+.tcc-ceo-login .admin-auth-note small {
+    @apply block text-[0.8125rem] leading-relaxed;
+}
+
+@media (min-width: 992px) {
+    .tcc-company-auth .admin-auth-shell {
+        @apply max-w-[980px];
+    }
+}
+
+.tcc-admin-verification .client-auth-shell {
+    @apply max-w-[1000px] min-h-[540px];
+}
+
+.tcc-admin-verification .client-auth-card {
+    @apply flex flex-col justify-center p-6 sm:p-10 lg:p-12;
+}
+
+.tcc-admin-verification .client-auth-header {
+    @apply mb-8;
+}
+
+.tcc-admin-verification .client-auth-header h1 {
+    @apply text-2xl font-bold leading-tight tracking-tight sm:text-[1.75rem];
+}
+
+.tcc-admin-verification .client-field {
+    @apply mb-0 grid gap-2;
+}
+
+.tcc-admin-verification .client-label {
+    @apply mb-0;
+}
+
+.tcc-admin-verification .tcc-verification-code {
+    @apply min-h-16 w-full text-center font-mono text-2xl font-semibold leading-normal tracking-[0.35em];
+}
+
+.tcc-admin-verification .client-field p {
+    @apply m-0;
+}
+
+.tcc-admin-verification .client-outline-link {
+    @apply text-sm normal-case tracking-normal;
+}
+
+.tcc-admin-verification .tcc-verification-exit {
+    @apply min-h-11 bg-transparent px-4 py-2 text-sm text-slate-500 underline-offset-4 hover:text-slate-800 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2;
+}

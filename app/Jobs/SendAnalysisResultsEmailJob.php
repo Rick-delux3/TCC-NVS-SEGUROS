@@ -1,0 +1,574 @@
+<?php
+
+namespace App\Jobs;
+
+use App\Exceptions\AnalysisDocumentsNotReady;
+use App\Exceptions\ObsoleteInsuranceAnalysisAttempt;
+use App\Models\InsuranceAnalysisBatch;
+use App\Models\InsuranceAnalysisEvent;
+use App\Services\Insurance\AnalysisDocumentService;
+use App\Services\Insurance\AnalysisEmailDeliveryService;
+use App\Services\Insurance\AnalysisResultPreparationService;
+use App\Services\Insurance\InsuranceAnalysisAttempt;
+use Illuminate\Bus\Queueable;
+use Illuminate\Contracts\Queue\ShouldQueue;
+use Illuminate\Foundation\Bus\Dispatchable;
+use Illuminate\Queue\InteractsWithQueue;
+use Illuminate\Queue\SerializesModels;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Log;
+use RuntimeException;
+use Throwable;
+
+class SendAnalysisResultsEmailJob implements ShouldQueue
+{
+    use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
+
+    public int $tries = 3;
+
+    public int $timeout = 180;
+
+    /**
+     * @return array<int, int>
+     */
+    public function backoff(): array
+    {
+        return [60, 300];
+    }
+
+    public function __construct(
+        public int $batchId,
+        public ?string $attemptId = null,
+        public bool $isReanalysis = false
+    ) {
+        $this->onQueue('insurance-results');
+    }
+
+    public function handle(): void
+    {
+        try {
+            $this->execute();
+        } catch (ObsoleteInsuranceAnalysisAttempt) {
+            return;
+        }
+    }
+
+    private function execute(): void
+    {
+        if (! $this->attemptId || (InsuranceAnalysisAttempt::batchContext($this->batchId)['attempt_id'] ?? null) !== $this->attemptId) {
+            return;
+        }
+
+        if (! config('features.insurance_analysis.enabled', false)) {
+            logger()->notice('Job de análise ignorado porque o módulo está desativado.', ['job' => static::class]);
+
+            $this->markEmailAsDeferredWhileDisabled();
+
+            return;
+        }
+
+        $batch = InsuranceAnalysisBatch::with([
+            'lead',
+            'analyses',
+        ])->findOrFail($this->batchId);
+
+        /*
+        |--------------------------------------------------------------------------
+        | Evita envio duplicado por rodada
+        |--------------------------------------------------------------------------
+        | Não use apenas email_sent_at para bloquear, porque a reanálise precisa
+        | enviar novo e-mail com novos PDFs.
+        */
+        if ($this->emailAlreadySent($batch)) {
+            return;
+        }
+
+        $lead = $batch->lead;
+
+        if (! $lead) {
+            if ($this->attempts() >= $this->tries) {
+                $this->recordTerminalFailure(
+                    batch: $batch,
+                    message: 'Não foi possível localizar os dados necessários para o envio.',
+                    payload: [
+                        'attempt_id' => $this->attemptId,
+                        'is_reanalysis' => $this->isReanalysis,
+                    ]
+                );
+            }
+
+            throw new RuntimeException('Lead não encontrado para envio do resultado.');
+        }
+
+        try {
+            $prepared = app(AnalysisResultPreparationService::class)->prepare($batch, $this->attemptId);
+        } catch (ObsoleteInsuranceAnalysisAttempt $obsolete) {
+            throw $obsolete;
+        } catch (Throwable $exception) {
+            if ($this->attempts() >= $this->tries) {
+                $this->recordTerminalFailure($batch, 'Falha ao preparar os dados do resultado.', [
+                    'attempt_id' => $this->attemptId,
+                    'is_reanalysis' => $this->isReanalysis,
+                ]);
+            }
+
+            throw $exception;
+        }
+
+        $lead->forceFill($prepared['lead']);
+        $batch->setRelation('lead', $lead);
+        $this->isReanalysis = $prepared['is_reanalysis'];
+        $recipients = $prepared['recipients'];
+
+        if (empty($recipients['to'])) {
+            if ($this->attempts() >= $this->tries) {
+                $this->recordTerminalFailure(
+                    batch: $batch,
+                    message: 'Nenhum destinatário válido foi encontrado para o envio.',
+                    payload: [
+                        'attempt_id' => $this->attemptId,
+                        'is_reanalysis' => $this->isReanalysis,
+                        'lead_id' => $lead->id,
+                        'tipo_solicitante' => $lead->tipo_solicitante,
+                    ]
+                );
+            }
+
+            throw new RuntimeException('Nenhum destinatário válido encontrado para envio do resultado.');
+        }
+
+        $resultEvents = $this->resultEventsForCurrentAttempt($batch, $prepared);
+
+        try {
+            $body = $this->buildMessage($batch, $resultEvents);
+            $attachments = app(AnalysisDocumentService::class)->generate($batch, $this->attemptId);
+
+            if ((InsuranceAnalysisAttempt::batchContext($batch->id)['attempt_id'] ?? null) !== $this->attemptId) {
+                return;
+            }
+            app(AnalysisEmailDeliveryService::class)->send($batch, $this->attemptId, $body, $attachments);
+
+            /*
+            |--------------------------------------------------------------------------
+            | Atualiza o lote com o último envio realizado
+            |--------------------------------------------------------------------------
+            | email_sent_at representa o último e-mail enviado, não bloqueia
+            | reanálises futuras.
+            */
+            InsuranceAnalysisAttempt::runBatch($batch, $this->attemptId, function () use ($batch, $lead, $recipients, $attachments, $resultEvents): void {
+                if ($this->emailAlreadySent($batch)) {
+                    return;
+                }
+                $batch->update([
+                    'email_sent_at' => now(),
+                    'email_status' => 'sent',
+                    'email_failed_at' => null,
+                    'email_error' => null,
+                ]);
+
+                $this->registerEmailEvent(
+                    batch: $batch,
+                    eventType: 'email_sent',
+                    message: $this->isReanalysis
+                        ? 'E-mail de resultado da reanálise enviado aos destinatários.'
+                        : 'E-mail de resultado da análise enviado aos destinatários.',
+                    payload: [
+                        'attempt_id' => $this->attemptId,
+                        'is_reanalysis' => $this->isReanalysis,
+                        'lead_id' => $lead->id,
+                        'recipients' => $recipients,
+                        'email' => $lead->email,
+                        'attachments' => collect($attachments)->pluck('name')->values()->all(),
+                    ],
+                    resultEvents: $resultEvents
+                );
+            });
+        } catch (ObsoleteInsuranceAnalysisAttempt $obsolete) {
+            throw $obsolete;
+        } catch (AnalysisDocumentsNotReady $exception) {
+            InsuranceAnalysisAttempt::runBatch($batch, $this->attemptId, function () use ($batch, $exception): void {
+                $this->registerEmailEvent($batch, 'email_deferred', $exception->getMessage(), [
+                    'attempt_id' => $this->attemptId,
+                    'is_reanalysis' => $this->isReanalysis,
+                    'stage' => 'documents',
+                ]);
+                $batch->update(['email_status' => 'pending', 'email_error' => $exception->getMessage(), 'email_failed_at' => null]);
+            });
+
+            return;
+        } catch (Throwable $e) {
+            if ($this->attempts() >= $this->tries) {
+                $this->recordTerminalFailure(
+                    batch: $batch,
+                    message: 'Não foi possível enviar o e-mail de resultado.',
+                    payload: [
+                        'attempt_id' => $this->attemptId,
+                        'is_reanalysis' => $this->isReanalysis,
+                        'lead_id' => $lead->id ?? null,
+                    ],
+                    resultEvents: $resultEvents
+                );
+            }
+
+            Log::error('Erro ao enviar e-mail de resultado da análise', [
+                'batch_id' => $batch->id,
+                'attempt_id' => $this->attemptId,
+                'is_reanalysis' => $this->isReanalysis,
+                'lead_id' => $lead->id ?? null,
+                'exception' => $e::class,
+            ]);
+
+            throw $e;
+        }
+    }
+
+    public function failed(?Throwable $exception): void
+    {
+        $batch = InsuranceAnalysisBatch::with(['analyses'])->find($this->batchId);
+
+        if (! $batch) {
+            return;
+        }
+
+        try {
+            $this->recordTerminalFailure(
+                batch: $batch,
+                message: 'Não foi possível enviar o e-mail de resultado.',
+                payload: [
+                    'attempt_id' => $this->attemptId,
+                    'is_reanalysis' => $this->isReanalysis,
+                ]
+            );
+        } catch (ObsoleteInsuranceAnalysisAttempt) {
+            return;
+        }
+    }
+
+    private function emailAlreadySent(InsuranceAnalysisBatch $batch): bool
+    {
+        $query = InsuranceAnalysisEvent::query()
+            ->whereHas('analysis', function ($query) use ($batch) {
+                $query->where('insurance_analysis_batch_id', $batch->id);
+            })
+            ->where('event_type', 'email_sent');
+
+        if ($this->attemptId) {
+            $query->where('payload->attempt_id', $this->attemptId);
+        }
+
+        return $query->exists();
+    }
+
+    private function resultEventsForCurrentAttempt(InsuranceAnalysisBatch $batch, ?array $prepared = null): Collection
+    {
+        $analyses = $prepared === null ? $batch->analyses : collect($prepared['analyses'])->map(function (array $attributes) {
+            $analysis = new \App\Models\InsuranceAnalysis;
+            $analysis->forceFill($attributes);
+            $analysis->exists = true;
+
+            return $analysis;
+        });
+
+        return $analyses->map(function ($analysis) {
+            $event = new InsuranceAnalysisEvent;
+
+            $event->setRelation('analysis', $analysis);
+            $event->event_type = $this->isReanalysis ? 'reanalysis_completed' : 'analysis_completed';
+            $event->status = $analysis->status;
+            $event->message = 'Resultado montado a partir da análise atual.';
+            $event->payload = [
+                'attempt_id' => $this->attemptId,
+                'is_reanalysis' => $this->isReanalysis,
+                'rent_amount' => $analysis->rent_amount,
+                'charges_amount' => $analysis->charges_amount,
+                'total_monthly_amount' => $analysis->total_monthly_amount,
+            ];
+            $event->response = [
+                'provider' => $analysis->provider,
+                'provider_status' => $analysis->provider_status,
+                'quote_id' => $analysis->quote_id,
+                'quote_number' => $analysis->quote_number,
+                'product_key' => $analysis->product_key,
+                'premium_amount' => $analysis->premium_amount,
+                'commercial_premium' => $analysis->commercial_premium,
+                'gross_premium' => $analysis->gross_premium,
+                'iof' => $analysis->iof,
+                'insured_amount' => $analysis->insured_amount,
+            ];
+
+            return $event;
+        });
+    }
+
+    private function registerEmailEvent(
+        InsuranceAnalysisBatch $batch,
+        string $eventType,
+        string $message,
+        array $payload = [],
+        ?Collection $resultEvents = null
+    ): void {
+        try {
+            $events = $resultEvents ?: $this->resultEventsForCurrentAttempt($batch);
+
+            if ($events->isEmpty()) {
+                foreach ($batch->analyses as $analysis) {
+                    $analysis->events()->create([
+                        'event_type' => $eventType,
+                        'status' => $analysis->status,
+                        'message' => $message,
+                        'payload' => $payload,
+                    ]);
+                }
+
+                return;
+            }
+
+            foreach ($events as $event) {
+                $analysis = $event->analysis;
+
+                if (! $analysis || ! $analysis->exists) {
+                    continue;
+                }
+
+                $analysis->events()->create([
+                    'event_type' => $eventType,
+                    'status' => $event->status,
+                    'message' => $message,
+                    'payload' => array_merge($payload, [
+                        'source_event_id' => $event->id,
+                    ]),
+                ]);
+            }
+        } catch (Throwable $e) {
+            Log::warning('Erro ao registrar evento de e-mail da análise', [
+                'batch_id' => $batch->id,
+                'event_type' => $eventType,
+                'exception' => $e::class,
+            ]);
+        }
+    }
+
+    private function recordTerminalFailure(
+        InsuranceAnalysisBatch $batch,
+        string $message,
+        array $payload,
+        ?Collection $resultEvents = null
+    ): void {
+        InsuranceAnalysisAttempt::runBatch($batch, $this->attemptId, function () use ($batch, $message, $payload, $resultEvents): void {
+            if ($this->emailAlreadySent($batch)) {
+                return;
+            }
+            $delivery = app(AnalysisEmailDeliveryService::class);
+            if ($delivery->allSent($batch, $this->attemptId)) {
+                $batch->update(['email_status' => 'sent', 'email_sent_at' => $batch->email_sent_at ?? now(), 'email_failed_at' => null, 'email_error' => null]);
+                $this->registerEmailEvent($batch, 'email_sent', 'Envio confirmado para todos os destinatários.', $payload, $resultEvents);
+
+                return;
+            }
+            $delivery->failRemaining($batch, $this->attemptId);
+            $latestQueuedId = $this->latestAttemptEventId($batch, 'email_queued');
+            $latestFailedId = $this->latestAttemptEventId($batch, 'email_failed');
+
+            if (! $latestFailedId || ($latestQueuedId && $latestFailedId < $latestQueuedId)) {
+                $this->registerEmailEvent(
+                    batch: $batch,
+                    eventType: 'email_failed',
+                    message: $message,
+                    payload: $payload,
+                    resultEvents: $resultEvents
+                );
+            }
+
+            $batch->update([
+                'email_status' => 'failed',
+                'email_failed_at' => now(),
+                'email_error' => $message,
+            ]);
+        });
+    }
+
+    private function markEmailAsDeferredWhileDisabled(): void
+    {
+        $batch = InsuranceAnalysisBatch::with(['analyses'])->find($this->batchId);
+
+        if (! $batch) {
+            return;
+        }
+
+        InsuranceAnalysisAttempt::runBatch($batch, $this->attemptId, function () use ($batch): void {
+            $latestQueuedId = $this->latestAttemptEventId($batch, 'email_queued');
+            $latestDeferredId = $this->latestAttemptEventId($batch, 'email_deferred');
+
+            if (! $latestDeferredId || ($latestQueuedId && $latestDeferredId < $latestQueuedId)) {
+                $this->registerEmailEvent(
+                    batch: $batch,
+                    eventType: 'email_deferred',
+                    message: 'Envio adiado porque o módulo de análise está desativado.',
+                    payload: [
+                        'attempt_id' => $this->attemptId,
+                        'is_reanalysis' => $this->isReanalysis,
+                    ]
+                );
+            }
+
+            $batch->update([
+                'email_status' => 'pending',
+                'email_failed_at' => null,
+                'email_error' => null,
+            ]);
+        });
+    }
+
+    private function latestAttemptEventId(
+        InsuranceAnalysisBatch $batch,
+        string $eventType
+    ): ?int {
+        $query = InsuranceAnalysisEvent::query()
+            ->whereHas('analysis', function ($query) use ($batch) {
+                $query->where('insurance_analysis_batch_id', $batch->id);
+            })
+            ->where('event_type', $eventType);
+
+        if ($this->attemptId) {
+            $query->where('payload->attempt_id', $this->attemptId);
+        }
+
+        $id = $query->max('id');
+
+        return $id ? (int) $id : null;
+    }
+
+    private function buildMessage(InsuranceAnalysisBatch $batch, Collection $resultEvents): string
+    {
+        $lead = $batch->lead;
+
+        $lines = [];
+
+        $lines[] = 'Olá!';
+        $lines[] = '';
+
+        if ($this->isReanalysis) {
+            $lines[] = "Segue o resultado da reanálise de Seguro Fiança Locatícia de {$lead->nome}.";
+        } else {
+            $lines[] = "Segue o resultado da análise de Seguro Fiança Locatícia de {$lead->nome}.";
+        }
+
+        $lines[] = '';
+
+        if ($resultEvents->isEmpty()) {
+            $lines[] = 'Nenhuma análise foi encontrada para este lote.';
+            $lines[] = 'Nossa equipe irá verificar o processamento.';
+            $lines[] = '';
+
+            return implode("\n", $lines);
+        }
+
+        $lines[] = 'Resultados por companhia:';
+        $lines[] = '';
+
+        foreach ($resultEvents as $event) {
+            $analysis = $event->analysis;
+
+            if (! $analysis) {
+                continue;
+            }
+
+            $response = (array) ($event->response ?? []);
+            $payload = (array) ($event->payload ?? []);
+
+            $providerStatus = data_get($response, 'provider_status');
+            $quoteId = data_get($response, 'quote_id');
+            $quoteNumber = data_get($response, 'quote_number');
+            $productKey = data_get($response, 'product_key');
+            $premiumAmount = data_get($response, 'premium_amount');
+            $commercialPremium = data_get($response, 'commercial_premium');
+            $grossPremium = data_get($response, 'gross_premium');
+            $iof = data_get($response, 'iof');
+
+            $rentAmount = data_get($payload, 'rent_amount');
+            $chargesAmount = data_get($payload, 'charges_amount');
+            $totalMonthlyAmount = data_get($payload, 'total_monthly_amount');
+
+            $lines[] = 'Companhia: '.strtoupper($analysis->provider);
+            $lines[] = 'Tipo: '.($this->isReanalysis ? 'Reanálise' : 'Análise');
+            $lines[] = 'Status: '.$this->formatStatus($event->status ?? $analysis->status);
+
+            if ($providerStatus) {
+                $lines[] = "Status da companhia: {$providerStatus}";
+            }
+
+            if ($quoteId) {
+                $lines[] = "Código da cotação: {$quoteId}";
+            }
+
+            if ($quoteNumber) {
+                $lines[] = "Número da cotação: {$quoteNumber}";
+            }
+
+            if ($productKey) {
+                $lines[] = "Produto: {$productKey}";
+            }
+
+            if ($rentAmount !== null) {
+                $lines[] = 'Aluguel enviado: R$ '.number_format((float) $rentAmount, 2, ',', '.');
+            }
+
+            if ($chargesAmount !== null) {
+                $lines[] = 'Encargos enviados: R$ '.number_format((float) $chargesAmount, 2, ',', '.');
+            }
+
+            if ($totalMonthlyAmount !== null) {
+                $lines[] = 'Total mensal enviado: R$ '.number_format((float) $totalMonthlyAmount, 2, ',', '.');
+            }
+
+            if ($premiumAmount) {
+                $lines[] = 'Orçamento estimado: R$ '.number_format((float) $premiumAmount, 2, ',', '.');
+            }
+
+            if ($commercialPremium) {
+                $lines[] = 'Prêmio comercial: R$ '.number_format((float) $commercialPremium, 2, ',', '.');
+            }
+
+            if ($grossPremium) {
+                $lines[] = 'Prêmio bruto: R$ '.number_format((float) $grossPremium, 2, ',', '.');
+            }
+
+            if ($iof) {
+                $lines[] = 'IOF: R$ '.number_format((float) $iof, 2, ',', '.');
+            }
+
+            if (($event->status ?? $analysis->status) === 'manual_review') {
+                $lines[] = 'Observação: sua análise foi recebida e está em negociação/validação pela companhia.';
+            }
+
+            if (($event->status ?? $analysis->status) === 'failed') {
+                $lines[] = 'Não foi possível concluir esta consulta.';
+                $lines[] = 'Nossa equipe técnica foi notificada para verificar o processamento.';
+            }
+
+            $lines[] = '';
+        }
+
+        $lines[] = 'Os documentos do resultado estão anexados a este e-mail.';
+        $lines[] = '';
+        $lines[] = 'Em breve, a imobiliária ou corretora poderá entrar em contato com mais informações.';
+        $lines[] = '';
+        $lines[] = 'Este é um e-mail automático.';
+
+        return implode("\n", $lines);
+    }
+
+    private function formatStatus(?string $status): string
+    {
+        return match ($status) {
+            'approved' => 'Aprovado',
+            'rejected' => 'Recusado',
+            'manual_review' => 'Em negociação',
+            'quoted' => 'Cotado',
+            'failed' => 'Falha técnica',
+            'processing' => 'Em processamento',
+            'pending' => 'Pendente',
+            default => 'Não informado',
+        };
+    }
+}

@@ -10,19 +10,113 @@
     --descr-color: #55658C; 
     --font-principal: 'Sansation';
 }
-body{
-    padding: auto;
-    background:
-        radial-gradient(circle at 12% 18%, rgba(33, 40, 191, 0.14), transparent 42%),
-        radial-gradient(circle at 88% 8%, rgba(238, 29, 35, 0.1), transparent 35%),
-        linear-gradient(145deg, #f8f9ff 0%, #eef2ff 55%, #e6ebff 100%);
-    background-attachment: fixed;
+body.auth-layout-body{
+    min-height: 100vh;
+    margin: 0;
+    background: linear-gradient(180deg, #030133 0%, #091a46 46%, #0c2b55 100%);
 }
 
-header{
-    height: auto;
-    justify-content: start;
-    align-items: start;
+.auth-layout-main{
+    min-height: 100vh;
+    background:
+        radial-gradient(circle at 14% 10%, rgba(253, 30, 110, 0.14), transparent 24%),
+        radial-gradient(circle at 84% 18%, rgba(20, 111, 182, 0.34), transparent 34%),
+        radial-gradient(circle at 50% 100%, rgba(3, 1, 51, 0.38), transparent 54%),
+        linear-gradient(180deg, #f0f5fb 0%, #dbe8f4 17%, #a5bdd4 40%, #47729b 69%, #0f3458 100%);
+    padding: 34px 22px 36px;
+}
+
+.standalone-auth-page{
+    min-height: 100vh;
+    background: linear-gradient(180deg, #edf4fb 0%, #d6e5f4 100%);
+}
+
+.standalone-auth-main{
+    min-height: calc(100vh - 92px);
+    background:
+        radial-gradient(circle at 18% 12%, rgba(253, 30, 110, 0.1), transparent 20%),
+        radial-gradient(circle at 82% 20%, rgba(20, 111, 182, 0.22), transparent 28%),
+        linear-gradient(180deg, #edf4fb 0%, #d5e4f3 100%);
+    display: flex;
+    align-items: flex-start;
+    justify-content: center;
+    padding: 46px 16px 28px;
+}
+
+.auth-topbar{
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    width: 100%;
+    min-height: 0;
+    background: transparent;
+    box-shadow: none;
+    border: 0;
+    z-index: 20;
+    pointer-events: none;
+}
+
+.auth-topbar__inner{
+    width: 100%;
+    max-width: 1200px;
+    margin: 0 auto;
+    padding: 14px 22px 0;
+    display: flex;
+    align-items: center;
+    pointer-events: none;
+}
+
+.auth-topbar__back{
+    display: inline-flex;
+    align-items: center;
+    text-decoration: none;
+    justify-content: center;
+    gap: 7px;
+    min-height: 38px;
+    padding: 5px 12px 5px 6px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.92);
+    color: var(--primary-color);
+    border: 1px solid rgba(3, 1, 51, 0.12);
+    font-size: 12px;
+    font-weight: 800;
+    letter-spacing: 0.2px;
+    box-shadow: 0 10px 22px rgba(6, 24, 46, 0.16);
+    backdrop-filter: blur(12px);
+    transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+    pointer-events: auto;
+}
+
+.auth-topbar__back:hover{
+    transform: translateY(-1px);
+    color: var(--primary-color);
+    border-color: rgba(20, 111, 182, 0.35);
+    box-shadow: 0 14px 28px rgba(6, 24, 46, 0.22);
+}
+
+.auth-topbar__icon-frame{
+    width: 26px;
+    height: 26px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 999px;
+    background: linear-gradient(135deg, var(--primary-color), var(--secundary-color));
+    flex: 0 0 26px;
+}
+
+.auth-topbar__back-icon{
+    width: 11px;
+    height: 11px;
+    display: block;
+    object-fit: contain;
+    filter: brightness(0) invert(1);
+}
+
+.auth-topbar__back-text{
+    line-height: 1;
+    white-space: nowrap;
 }
 
 footer{
@@ -91,5 +185,48 @@ div.modal-error{
     font-family: var(--font-principal);
 }
 
+@media (max-width: 640px){
+    .auth-topbar__inner{
+        padding: 12px 14px 0;
+    }
 
+    .auth-topbar__back{
+        min-height: 36px;
+        padding: 5px 10px 5px 6px;
+        font-size: 11px;
+    }
 
+    .auth-topbar__icon-frame{
+        width: 24px;
+        height: 24px;
+        flex-basis: 24px;
+    }
+
+    .auth-topbar__back-icon{
+        width: 10px;
+        height: 10px;
+    }
+
+    .auth-layout-main{
+        min-height: 100vh;
+        padding: 20px 12px 20px;
+    }
+
+    .standalone-auth-main{
+        min-height: calc(100vh - 68px);
+        padding: 30px 12px 18px;
+    }
+}
+
+@media (max-width: 420px){
+    .auth-topbar__back{
+        width: 36px;
+        height: 36px;
+        min-height: 36px;
+        padding: 5px;
+    }
+
+    .auth-topbar__back-text{
+        display: none;
+    }
+}
